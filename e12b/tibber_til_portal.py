@@ -68,49 +68,59 @@ def aapne_db(db_sti: str) -> sqlite3.Connection:
 
 
 def hent_malinger(db: sqlite3.Connection, etter_ts: int, grense: int) -> list:
-    # ts i pulse.sqlite er ISO-8601-streng, ikke epoch
-    # Vi konverterer til ms-epoch i SELECT
+    # ts i pulse.sqlite er ISO-8601-streng med soneoffset – SQLite strftime('%s') konverterer til UTC
+    MS = "CAST(strftime('%s', ts) AS INTEGER) * 1000 + CAST(strftime('%f', ts) * 1000 AS INTEGER) % 1000"
     rader = db.execute(
-        """
+        f"""
         SELECT
-            CAST(strftime('%s', ts) AS INTEGER) * 1000 +
-            CAST(strftime('%f', ts) * 1000 AS INTEGER) % 1000  AS ts_ms,
-            power          AS watt,
-            accumulatedConsumption                              AS kwh_i_dag,
-            currentL1      AS i1,
-            currentL3      AS i3,
-            voltagePhase1  AS u1,
-            voltagePhase2  AS u2,
-            voltagePhase3  AS u3
+            {MS}            AS ts_ms,
+            power           AS watt,
+            akkumulert      AS kwh_i_dag,
+            i1,
+            i3,
+            u1,
+            u2,
+            u3
         FROM maling
-        WHERE CAST(strftime('%s', ts) AS INTEGER) * 1000 > ?
+        WHERE {MS} > ?
         ORDER BY ts
         LIMIT ?
         """,
         (etter_ts, grense),
     ).fetchall()
-    return [dict(r) for r in rader]
+    result = []
+    for r in rader:
+        d = dict(r)
+        d["ts"] = d.pop("ts_ms")
+        result.append(d)
+    return result
 
 
 def hent_trinn(db: sqlite3.Connection, etter_ts: int, grense: int) -> list:
+    MS = "CAST(strftime('%s', ts) AS INTEGER) * 1000 + CAST(strftime('%f', ts) * 1000 AS INTEGER) % 1000"
     try:
         rader = db.execute(
-            """
+            f"""
             SELECT
-                CAST(strftime('%s', ts) AS INTEGER) * 1000 AS ts_ms,
-                endring    AS endring_w,
-                for_effekt AS watt_for,
-                etter      AS watt_etter,
-                NULL       AS endring_i1,
-                NULL       AS endring_i3
+                {MS}       AS ts_ms,
+                endring_w,
+                for_w      AS watt_for,
+                etter_w    AS watt_etter,
+                di1        AS endring_i1,
+                di3        AS endring_i3
             FROM trinn
-            WHERE CAST(strftime('%s', ts) AS INTEGER) * 1000 > ?
+            WHERE {MS} > ?
             ORDER BY ts
             LIMIT ?
             """,
             (etter_ts, grense),
         ).fetchall()
-        return [dict(r) for r in rader]
+        result = []
+        for r in rader:
+            d = dict(r)
+            d["ts"] = d.pop("ts_ms")
+            result.append(d)
+        return result
     except sqlite3.OperationalError:
         return []
 

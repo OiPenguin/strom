@@ -113,8 +113,9 @@ function _aggreger_time(PDO $pdo, int $ts_time): void {
 }
 
 function _aggreger_dogn(PDO $pdo, string $dato_lokal, DateTimeZone $tz): void {
-    $fra    = (new DateTimeImmutable($dato_lokal . ' 00:00:00', $tz))->getTimestamp();
-    $til    = $fra + 86400; // NB: sommertid gir 23 eller 25 timer, men vi avrunder til 86400
+    $d0  = new DateTimeImmutable($dato_lokal . ' 00:00:00', $tz);
+    $fra = $d0->getTimestamp();
+    $til = $d0->modify('+1 day')->getTimestamp();
 
     $stmt = $pdo->prepare(
         'SELECT SUM(kwh) kwh, MIN(watt_snitt) grunnlast, MAX(watt_topp) topp
