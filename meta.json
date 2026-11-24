@@ -1,0 +1,7 @@
+{
+  "name":        "strom",
+  "description": "Strømforbruk og kurstest for hjemmet",
+  "icon":        "⚡",
+  "tags":        ["strøm", "energi", "monitor"],
+  "status":      "wip"
+}
