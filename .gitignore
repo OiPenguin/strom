@@ -1,2 +1,4 @@
 includes/config.php
 _sjekk_*.php
+.env
+logs/*.log
