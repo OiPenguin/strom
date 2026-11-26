@@ -1,0 +1,266 @@
+<?php
+require_once __DIR__ . '/includes/db.php';
+session_start_sikker();
+krev_innlogging();
+
+$tz  = new DateTimeZone('Europe/Oslo');
+$naa = new DateTimeImmutable('now', $tz);
+
+// Siste råmåling
+$siste = $strom_pdo->query(
+    'SELECT watt, kwh_i_dag, ts FROM strom_raa ORDER BY ts DESC LIMIT 1'
+)->fetch();
+
+// Siste ingest-tidspunkt
+$sist_tid = $strom_pdo->query(
+    "SELECT verdi FROM strom_status WHERE nokkel = 'siste_ingest_tid'"
+)->fetchColumn();
+
+// Timeverdier siste 24 timer
+$fra_24t = $naa->getTimestamp() - 86400;
+$stmt = $strom_pdo->prepare(
+    'SELECT ts, kwh, watt_snitt FROM strom_time WHERE ts >= ? ORDER BY ts'
+);
+$stmt->execute([$fra_24t]);
+$timer_24t = $stmt->fetchAll();
+
+// Siste 30 dager
+$dogn_30 = array_reverse($strom_pdo->query(
+    'SELECT dato, kwh FROM strom_dogn ORDER BY dato DESC LIMIT 30'
+)->fetchAll());
+
+// Chart-data
+$timer_labels = $timer_kwh = $timer_watt = [];
+foreach ($timer_24t as $t) {
+    $dt = (new DateTimeImmutable('@' . $t['ts']))->setTimezone($tz);
+    $timer_labels[] = $dt->format('H:i');
+    $timer_kwh[]    = round((float)$t['kwh'], 3);
+    $timer_watt[]   = (int)$t['watt_snitt'];
+}
+
+$dogn_labels = $dogn_kwh = [];
+foreach ($dogn_30 as $d) {
+    [$y, $m, $dag] = explode('-', $d['dato']);
+    $dogn_labels[] = "$dag.$m";
+    $dogn_kwh[]    = round((float)$d['kwh'], 2);
+}
+
+// Nøkkeltall
+$watt_naa  = $siste ? (int)$siste['watt'] : null;
+$kwh_i_dag = $siste ? round((float)$siste['kwh_i_dag'], 2) : null;
+$sist_sek  = $siste ? (int)(time() - $siste['ts'] / 1000) : null;
+$fersk     = $sist_sek !== null && $sist_sek < 30;
+
+$kwh_siste_24t = array_sum($timer_kwh);
+$kwh_30d_snitt = !empty($dogn_kwh) ? round(array_sum($dogn_kwh) / count($dogn_kwh), 1) : null;
+
+$nettleie_per_kwh = defined('NETTLEIE_ENERGILEDD') ? NETTLEIE_ENERGILEDD : 0.46;
+$dagskostnad = $kwh_i_dag !== null ? round($kwh_i_dag * $nettleie_per_kwh, 2) : null;
+
+// Watt-klasse for farge
+$watt_klasse = 'w-lav';
+if ($watt_naa !== null) {
+    if ($watt_naa > 5000)       $watt_klasse = 'w-hoy';
+    elseif ($watt_naa > 2000)   $watt_klasse = 'w-mid';
+}
+?>
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="refresh" content="30">
+<title>Strøm – lak.kvisle.no</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --ink:#111111;--ink-mid:#444;--ink-lt:#767676;
+  --rule:#d8d8d4;--rule-lt:#ebebeb;
+  --bg:#ffffff;--bg-warm:#faf9f7;
+  --red:#b5262e;--green:#2a6b3a;--amber:#7a4f00;
+  --serif:'Playfair Display',Georgia,serif;
+  --sans:'DM Sans','Helvetica Neue',Arial,sans-serif;
+  --max:1080px;
+}
+html{font-size:16px}
+body{font-family:var(--sans);background:var(--bg);color:var(--ink);min-height:100vh;display:flex;flex-direction:column}
+.top-bar{height:3px;background:var(--ink)}
+header{border-bottom:1px solid var(--rule)}
+.header-top{max-width:var(--max);margin:0 auto;padding:22px 24px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.masthead{font-family:var(--serif);font-size:2rem;font-weight:700;color:var(--ink);letter-spacing:-.03em;text-decoration:none;line-height:1}
+.header-dateline{font-size:.72rem;color:var(--ink-lt);letter-spacing:.06em;text-transform:uppercase;text-align:right;line-height:1.6}
+.header-nav{max-width:var(--max);margin:0 auto;padding:0 24px;border-top:1px solid var(--rule-lt);display:flex;overflow-x:auto}
+.header-nav a{font-size:.7rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-mid);text-decoration:none;padding:8px 14px 7px;border-bottom:2px solid transparent;white-space:nowrap;transition:color .15s,border-color .15s}
+.header-nav a:hover,.header-nav a.aktiv{color:var(--ink);border-color:var(--ink)}
+.header-nav a.logout{margin-left:auto;color:var(--ink-lt)}
+main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px}
+.section-head{display:flex;align-items:center;gap:12px;margin-bottom:28px}
+.section-kicker{font-size:.68rem;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--red);white-space:nowrap}
+.section-rule{flex:1;height:1px;background:var(--rule)}
+
+/* Nøkkeltall */
+.kort-rad{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule);margin-bottom:40px}
+.kort{background:var(--bg);padding:24px 20px}
+.kort-etikett{font-size:.65rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:10px}
+.kort-verdi{font-family:var(--serif);font-size:2.2rem;font-weight:700;line-height:1;letter-spacing:-.02em}
+.kort-enhet{font-size:.8rem;font-weight:400;color:var(--ink-mid);margin-left:4px;font-family:var(--sans)}
+.kort-sub{font-size:.72rem;color:var(--ink-lt);margin-top:6px;font-weight:300}
+.w-lav{color:var(--green)}
+.w-mid{color:var(--amber)}
+.w-hoy{color:var(--red)}
+
+/* Puls-indikator */
+.puls{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:5px;vertical-align:middle}
+.puls.gammel{background:#ccc}
+
+/* Grafer */
+.chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:40px}
+.chart-boks{border:1px solid var(--rule);padding:20px 20px 16px}
+.chart-tittel{font-size:.68rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:16px}
+.chart-wrap{position:relative;height:220px}
+
+/* Ingen data */
+.ingen-data{text-align:center;font-family:var(--serif);font-style:italic;color:var(--ink-lt);padding:60px 0}
+
+footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
+.footer-inner{max-width:var(--max);margin:0 auto;display:flex;justify-content:space-between;font-size:.72rem;color:var(--ink-lt);font-weight:300}
+
+@media(max-width:800px){
+  .kort-rad{grid-template-columns:repeat(2,1fr)}
+  .chart-grid{grid-template-columns:1fr}
+}
+@media(max-width:520px){
+  .kort-rad{grid-template-columns:1fr 1fr}
+  .kort-verdi{font-size:1.6rem}
+  main{padding:20px 16px 60px}
+  .masthead{font-size:1.5rem}
+  .header-dateline{display:none}
+}
+</style>
+</head>
+<body>
+<div class="top-bar"></div>
+<header>
+  <div class="header-top">
+    <a class="masthead" href="/">lak.kvisle.no</a>
+    <div class="header-dateline"><?=date('l')?><br><?=date('j. F Y')?></div>
+  </div>
+  <nav class="header-nav">
+    <a href="/">Oversikt</a>
+    <a href="/strom/" class="aktiv">Strøm</a>
+    <a href="/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
+  </nav>
+</header>
+<main>
+  <div class="section-head">
+    <span class="section-kicker">Strøm</span>
+    <div class="section-rule"></div>
+    <?php if ($siste): ?>
+    <span style="font-size:.68rem;color:var(--ink-lt)">
+      <span class="puls <?= $fersk ? '' : 'gammel' ?>"></span>
+      <?php if ($fersk): ?>
+        Oppdatert nå
+      <?php else: ?>
+        Sist for <?= $sist_sek < 3600 ? round($sist_sek/60).'&nbsp;min' : round($sist_sek/3600).'&nbsp;t' ?> siden
+      <?php endif; ?>
+    </span>
+    <?php endif; ?>
+  </div>
+
+  <div class="kort-rad">
+    <div class="kort">
+      <div class="kort-etikett">Nå</div>
+      <?php if ($watt_naa !== null): ?>
+      <div class="kort-verdi <?=$watt_klasse?>"><?=number_format($watt_naa, 0, ',', '&nbsp;')?><span class="kort-enhet">W</span></div>
+      <div class="kort-sub"><?=round($watt_naa/1000, 2)?> kW</div>
+      <?php else: ?>
+      <div class="kort-verdi" style="color:var(--ink-lt)">—</div>
+      <?php endif; ?>
+    </div>
+    <div class="kort">
+      <div class="kort-etikett">I dag</div>
+      <?php if ($kwh_i_dag !== null): ?>
+      <div class="kort-verdi"><?=number_format($kwh_i_dag, 2, ',', '&nbsp;')?><span class="kort-enhet">kWh</span></div>
+      <?php if ($dagskostnad !== null): ?><div class="kort-sub">≈ <?=number_format($dagskostnad, 2, ',', '&nbsp;')?> kr nettleie</div><?php endif; ?>
+      <?php else: ?>
+      <div class="kort-verdi" style="color:var(--ink-lt)">—</div>
+      <?php endif; ?>
+    </div>
+    <div class="kort">
+      <div class="kort-etikett">Siste 24 timer</div>
+      <?php if ($kwh_siste_24t > 0): ?>
+      <div class="kort-verdi"><?=number_format($kwh_siste_24t, 2, ',', '&nbsp;')?><span class="kort-enhet">kWh</span></div>
+      <?php else: ?>
+      <div class="kort-verdi" style="color:var(--ink-lt)">—</div>
+      <?php endif; ?>
+    </div>
+    <div class="kort">
+      <div class="kort-etikett">Snitt per dag (30d)</div>
+      <?php if ($kwh_30d_snitt !== null): ?>
+      <div class="kort-verdi"><?=number_format($kwh_30d_snitt, 1, ',', '&nbsp;')?><span class="kort-enhet">kWh</span></div>
+      <?php else: ?>
+      <div class="kort-verdi" style="color:var(--ink-lt)">—</div>
+      <div class="kort-sub">Bygger historikk</div>
+      <?php endif; ?>
+    </div>
+  </div>
+
+  <div class="chart-grid">
+    <div class="chart-boks">
+      <div class="chart-tittel">Forbruk per time – siste 24 timer (kWh)</div>
+      <?php if (!empty($timer_kwh)): ?>
+      <div class="chart-wrap"><canvas id="chart24t"></canvas></div>
+      <?php else: ?>
+      <div class="ingen-data">Ingen timedata ennå</div>
+      <?php endif; ?>
+    </div>
+    <div class="chart-boks">
+      <div class="chart-tittel">Forbruk per dag – siste 30 dager (kWh)</div>
+      <?php if (!empty($dogn_kwh)): ?>
+      <div class="chart-wrap"><canvas id="chart30d"></canvas></div>
+      <?php else: ?>
+      <div class="ingen-data">Ingen dagsdata ennå</div>
+      <?php endif; ?>
+    </div>
+  </div>
+
+</main>
+<footer><div class="footer-inner"><span>lak.kvisle.no / strøm</span><span>Oppdateres hvert 30. sek</span></div></footer>
+
+<script>
+const opts = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: { legend: { display: false } },
+  scales: {
+    x: { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 0 } },
+    y: { grid: { color: '#ebebeb' }, ticks: { font: { size: 10 } }, beginAtZero: true }
+  }
+};
+<?php if (!empty($timer_kwh)): ?>
+new Chart(document.getElementById('chart24t'), {
+  type: 'bar',
+  data: {
+    labels: <?=json_encode($timer_labels)?>,
+    datasets: [{ data: <?=json_encode($timer_kwh)?>, backgroundColor: '#111111', borderRadius: 2 }]
+  },
+  options: opts
+});
+<?php endif; ?>
+<?php if (!empty($dogn_kwh)): ?>
+new Chart(document.getElementById('chart30d'), {
+  type: 'bar',
+  data: {
+    labels: <?=json_encode($dogn_labels)?>,
+    datasets: [{ data: <?=json_encode($dogn_kwh)?>, backgroundColor: '#111111', borderRadius: 2 }]
+  },
+  options: opts
+});
+<?php endif; ?>
+</script>
+</body>
+</html>
