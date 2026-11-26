@@ -4,8 +4,11 @@
 
 require_once __DIR__ . '/config.php';
 
-// Portaldatabase ($pdo) – for lak_brukere og auth
-require_once dirname(dirname(__DIR__)) . '/_auth/funksjoner.php';
+// Portaldatabase ($pdo) – for lak_brukere og auth.
+// Hoppes over om portal/index.php allerede lastet den (servermigrasjon-ruting).
+if (!function_exists('session_start_sikker')) {
+    require_once dirname(dirname(__DIR__)) . '/_auth/funksjoner.php';
+}
 
 // Strom-database ($strom_pdo) – for alle strom_*-tabeller
 try {
