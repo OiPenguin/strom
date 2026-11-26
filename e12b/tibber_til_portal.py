@@ -128,6 +128,7 @@ def send_batch(ssh_host: str, ssh_key: str, ssh_script: str, malinger: list, tri
     kropp = json.dumps({"malinger": malinger, "trinn": trinn}).encode()
     kommando = [
         "ssh",
+        "-q",
         "-i", ssh_key,
         "-o", "StrictHostKeyChecking=no",
         "-o", "BatchMode=yes",
