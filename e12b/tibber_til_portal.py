@@ -1,25 +1,24 @@
 #!/usr/bin/env python3
 """
-tibber_til_portal.py – sender målinger fra pulse.sqlite til portalen.
+tibber_til_portal.py – sender målinger fra pulse.sqlite til portalen via SSH.
 
 Leser nye rader fra ~/tibber/pulse.sqlite etter siste bekreftede tidsstempel,
-sender batcher på maks 2000 rader til POST /strom/api/ingest hvert 5. sekund.
+sender batcher på maks 2000 rader via SSH til cli_ingest.php hvert 5. sekund.
 Tar igjen etterslep automatisk etter nettbrudd.
 
 Konfig leses fra ~/.config/strom/env (chmod 600):
-  STROM_URL=https://lak.kvisle.no/strom/api/ingest
-  STROM_NOKKEL=din-nokkel-her
+  SSH_HOST=kuffokex@91.189.182.5
+  SSH_KEY=/home/lars/.ssh/strom_server
+  SSH_SCRIPT=/var/www/vhosts/100791.webspace.stwcp.net/lak.kvisle.no/strom/scripts/cli_ingest.php
   PULSE_DB=/home/lars/tibber/pulse.sqlite
   TILSTAND_FIL=/home/lars/.config/strom/sist_sendt_ts
 """
 
 import json
-import os
 import sqlite3
+import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 KONFIG_FIL = Path.home() / ".config" / "strom" / "env"
@@ -38,7 +37,7 @@ def les_konfig() -> dict:
                 continue
             k, v = linje.split("=", 1)
             konfig[k.strip()] = v.strip()
-    for paakreved in ("STROM_URL", "STROM_NOKKEL", "PULSE_DB"):
+    for paakreved in ("SSH_HOST", "SSH_KEY", "SSH_SCRIPT", "PULSE_DB"):
         if paakreved not in konfig:
             sys.exit(f"Mangler {paakreved} i {KONFIG_FIL}")
     konfig.setdefault(
@@ -125,25 +124,35 @@ def hent_trinn(db: sqlite3.Connection, etter_ts: int, grense: int) -> list:
         return []
 
 
-def send_batch(url: str, nokkel: str, malinger: list, trinn: list) -> int | None:
+def send_batch(ssh_host: str, ssh_key: str, ssh_script: str, malinger: list, trinn: list) -> int | None:
     kropp = json.dumps({"malinger": malinger, "trinn": trinn}).encode()
-    req = urllib.request.Request(
-        url,
-        data=kropp,
-        headers={
-            "Authorization": f"Bearer {nokkel}",
-            "Content-Type": "application/json",
-        },
-        method="POST",
-    )
+    kommando = [
+        "ssh",
+        "-i", ssh_key,
+        "-o", "StrictHostKeyChecking=no",
+        "-o", "BatchMode=yes",
+        "-o", "ConnectTimeout=15",
+        ssh_host,
+        f"php {ssh_script}",
+    ]
     try:
-        with urllib.request.urlopen(req, timeout=15) as r:
-            svar = json.load(r)
-            return svar.get("sist_ts")
-    except urllib.error.HTTPError as e:
-        print(f"{tid()} FEIL HTTP {e.code}: {e.read()[:200]}", flush=True)
-    except urllib.error.URLError as e:
-        print(f"{tid()} FEIL tilkobling: {e.reason}", flush=True)
+        resultat = subprocess.run(
+            kommando,
+            input=kropp,
+            capture_output=True,
+            timeout=30,
+        )
+        if resultat.returncode != 0:
+            feil = resultat.stderr.decode(errors="replace")[:200]
+            print(f"{tid()} FEIL SSH (exit {resultat.returncode}): {feil}", flush=True)
+            return None
+        svar = json.loads(resultat.stdout)
+        return svar.get("sist_ts")
+    except subprocess.TimeoutExpired:
+        print(f"{tid()} FEIL SSH: tidsavbrudd", flush=True)
+    except json.JSONDecodeError as e:
+        utdata = resultat.stdout.decode(errors="replace")[:200] if resultat else ""
+        print(f"{tid()} FEIL JSON-svar: {e} — stdout: {utdata}", flush=True)
     except Exception as e:
         print(f"{tid()} FEIL: {e}", flush=True)
     return None
@@ -173,7 +182,7 @@ def main() -> None:
                 time.sleep(INTERVALL)
                 continue
 
-            ny_ts = send_batch(cfg["STROM_URL"], cfg["STROM_NOKKEL"], malinger, trinn)
+            ny_ts = send_batch(cfg["SSH_HOST"], cfg["SSH_KEY"], cfg["SSH_SCRIPT"], malinger, trinn)
 
             if ny_ts is not None:
                 skriv_sist_ts(tilstand, ny_ts)

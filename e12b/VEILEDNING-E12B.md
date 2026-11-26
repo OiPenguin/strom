@@ -1,61 +1,60 @@
 # Veiledning: installer avsender på e12b
 
-Kjøres på e12b (192.168.1.11). Én kommando per kodeblokk.
+Kjøres på e12b (192.168.1.11) og i lokal terminal (lars-Swift). Én kommando per kodeblokk.
 
-## 1. Oppdater tibber_logg.py
+---
 
-Erstatt den eksisterende filen med oppdatert versjon (WAL + commit hvert 5. måling):
+## 1. Generer SSH-nøkkelpar (e12b)
 
 ```bash
-cp ~/tibber/tibber_logg.py ~/tibber/tibber_logg.py.bak
+ssh-keygen -t ed25519 -f ~/.ssh/strom_server -N ""
 ```
 
-```bash
-cp ~/programmering/strom-referanse/dashbord/tibber_logg.py ~/tibber/tibber_logg.py
-```
-
-Sjekk at den oppdaterte versjonen har WAL og batch-commit:
+Vis public key – du trenger denne i neste steg:
 
 ```bash
-grep -n "WAL\|executemany\|commit" ~/tibber/tibber_logg.py | head -20
-```
-
-Start `pulse`-tjenesten på nytt:
-
-```bash
-systemctl --user restart pulse
-```
-
-Verifiser at den kjører:
-
-```bash
-systemctl --user status pulse
+cat ~/.ssh/strom_server.pub
 ```
 
 ---
 
-## 2. Legg inn avsender-skriptet
+## 2. Legg inn public key på serveren (lokal terminal lars-Swift)
+
+Erstatt `LIMES_INN_PUBLIC_KEY` med hele linjen fra steg 1 (starter med `ssh-ed25519 ...`):
 
 ```bash
-cp ~/programmering/strom/e12b/tibber_til_portal.py ~/tibber/tibber_til_portal.py
+ssh kuffokex@91.189.182.5 "mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo 'LIMES_INN_PUBLIC_KEY' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys"
+```
+
+Test at nøkkelen virker:
+
+```bash
+ssh -i ~/.ssh/strom_server -o BatchMode=yes kuffokex@91.189.182.5 echo OK
+```
+
+Du skal se `OK` uten passordspørsmål.
+
+---
+
+## 3. Kopier avsender-skriptet til e12b (lokal terminal lars-Swift)
+
+```bash
+scp ~/programmering/strom/e12b/tibber_til_portal.py lars@192.168.1.11:~/tibber/tibber_til_portal.py
 ```
 
 ---
 
-## 3. Opprett konfig-fil
+## 4. Opprett konfig-fil (e12b)
 
 ```bash
-mkdir -p ~/.config/strom
-```
-
-```bash
-chmod 700 ~/.config/strom
+mkdir -p ~/.config/strom && chmod 700 ~/.config/strom
 ```
 
 ```bash
 cat > ~/.config/strom/env << 'EOF'
-STROM_URL=https://lak.kvisle.no/strom/api/ingest
-STROM_NOKKEL=LIMES_INN_NOKKEL_FRA_INCLUDES_CONFIG_PHP
+SSH_HOST=kuffokex@91.189.182.5
+SSH_KEY=/home/lars/.ssh/strom_server
+SSH_SCRIPT=/var/www/vhosts/100791.webspace.stwcp.net/lak.kvisle.no/strom/scripts/cli_ingest.php
 PULSE_DB=/home/lars/tibber/pulse.sqlite
 TILSTAND_FIL=/home/lars/.config/strom/sist_sendt_ts
 EOF
@@ -65,11 +64,9 @@ EOF
 chmod 600 ~/.config/strom/env
 ```
 
-Erstatt `LIMES_INN_NOKKEL_FRA_INCLUDES_CONFIG_PHP` med verdien av `STROM_INGEST_NOKKEL` fra `strom/includes/config.php` på serveren.
-
 ---
 
-## 4. Test skriptet manuelt (avslutt med Ctrl+C etter noen linjer)
+## 5. Test skriptet manuelt (e12b – avslutt med Ctrl+C etter noen linjer)
 
 ```bash
 ~/tibber/venv/bin/python3 ~/tibber/tibber_til_portal.py
@@ -83,29 +80,30 @@ Du skal se linjer som:
 
 ---
 
-## 5. Installer systemd-brukertjeneste
+## 6. Installer systemd-brukertjeneste (e12b)
 
 ```bash
 cp ~/programmering/strom/e12b/strom-avsender.service ~/.config/systemd/user/strom-avsender.service
 ```
 
+Merk: e12b har ikke `~/programmering/strom/`. Kopier service-filen fra lokal terminal først:
+
 ```bash
+# (lokal terminal lars-Swift)
+scp ~/programmering/strom/e12b/strom-avsender.service lars@192.168.1.11:~/.config/systemd/user/strom-avsender.service
+```
+
+```bash
+# (e12b)
+mkdir -p ~/.config/systemd/user
 systemctl --user daemon-reload
-```
-
-```bash
 systemctl --user enable --now strom-avsender
-```
-
-```bash
 systemctl --user status strom-avsender
 ```
 
 ---
 
-## 6. Verifiser at data flyter
-
-Sjekk at portalen mottar data (du kan se dette på status-siden etter at strom-portalen er oppe):
+## 7. Verifiser at data flyter (e12b)
 
 ```bash
 systemctl --user status strom-avsender --no-pager -l
@@ -138,3 +136,11 @@ Nullstill og send all historikk på nytt (kun ved behov):
 ```bash
 echo 0 > ~/.config/strom/sist_sendt_ts
 ```
+
+Test SSH-tunnelen manuelt (e12b):
+
+```bash
+echo '{"malinger":[],"trinn":[]}' | ssh -i ~/.ssh/strom_server kuffokex@91.189.182.5 "php /var/www/vhosts/100791.webspace.stwcp.net/lak.kvisle.no/strom/scripts/cli_ingest.php"
+```
+
+Du skal se: `{"ok":true,"sist_ts":null}`
