@@ -14,18 +14,39 @@ function logg(string $melding, string $fil): void {
 
 function wh_hent(string $url, array $ekstra_headers = []): string|false {
     $headers = array_merge(['User-Agent: PHP/strom-webhook'], $ekstra_headers);
-    $ctx = stream_context_create(['http' => [
-        'method'        => 'GET',
-        'header'        => implode("\r\n", $headers),
-        'timeout'       => 20,
-        'ignore_errors' => true,
-    ]]);
-    $res = @file_get_contents($url, false, $ctx);
-    if ($res !== false && isset($http_response_header[0])) {
-        preg_match('#HTTP/\d\S* (\d+)#', $http_response_header[0], $m);
-        if ((int)($m[1] ?? 200) >= 400) return false;
+
+    if (ini_get('allow_url_fopen')) {
+        $ctx = stream_context_create(['http' => [
+            'method'        => 'GET',
+            'header'        => implode("\r\n", $headers),
+            'timeout'       => 20,
+            'ignore_errors' => true,
+        ]]);
+        $res = @file_get_contents($url, false, $ctx);
+        if ($res !== false) {
+            if (isset($http_response_header[0])) {
+                preg_match('#HTTP/\d\S* (\d+)#', $http_response_header[0], $m);
+                if ((int)($m[1] ?? 200) >= 400) return false;
+            }
+            return $res;
+        }
     }
-    return $res;
+
+    if (function_exists('curl_exec')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT        => 20,
+            CURLOPT_HTTPHEADER     => $headers,
+        ]);
+        $res  = curl_exec($ch);
+        $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        curl_close($ch);
+        if ($res !== false && $code < 400) return $res;
+    }
+
+    return false;
 }
 
 logg('Webhook mottatt', $logg_fil);
