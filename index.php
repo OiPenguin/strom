@@ -57,6 +57,18 @@ $kwh_30d_snitt = !empty($dogn_kwh) ? round(array_sum($dogn_kwh) / count($dogn_kw
 $nettleie_per_kwh = defined('NETTLEIE_ENERGILEDD') ? NETTLEIE_ENERGILEDD : 0.46;
 $dagskostnad = $kwh_i_dag !== null ? round($kwh_i_dag * $nettleie_per_kwh, 2) : null;
 
+// Spotpris for inneværende time (fra strom_pris, om cron_pris har kjørt)
+$time_ts = (int)floor(time() / 3600) * 3600;
+$pris_rad = $strom_pdo->prepare('SELECT kr, nivaa FROM strom_pris WHERE ts = ?');
+$pris_rad->execute([$time_ts]);
+$spotpris = $pris_rad->fetch() ?: null;
+
+$total_kr_kwh    = $spotpris ? round($spotpris['kr'] + $nettleie_per_kwh, 4) : null;
+$kostnad_per_time = ($total_kr_kwh && $watt_naa !== null)
+    ? round($total_kr_kwh * $watt_naa / 1000, 2) : null;
+$dagskostnad_total = ($total_kr_kwh && $kwh_i_dag !== null)
+    ? round($kwh_i_dag * $total_kr_kwh, 2) : null;
+
 // Watt-klasse for farge
 $watt_klasse = 'w-lav';
 if ($watt_naa !== null) {
@@ -152,6 +164,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   <nav class="header-nav">
     <a href="/">Oversikt</a>
     <a href="/strom/" class="aktiv">Strøm</a>
+    <a href="/strom/status.php">Status</a>
     <a href="/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
   </nav>
 </header>
@@ -176,7 +189,11 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <div class="kort-etikett">Nå</div>
       <?php if ($watt_naa !== null): ?>
       <div class="kort-verdi <?=$watt_klasse?>"><?=number_format($watt_naa, 0, ',', '&nbsp;')?><span class="kort-enhet">W</span></div>
+      <?php if ($kostnad_per_time !== null): ?>
+      <div class="kort-sub"><?=number_format($kostnad_per_time, 2, ',', '&nbsp;')?> kr/t · <?=number_format($total_kr_kwh, 2, ',', '')?> kr/kWh</div>
+      <?php else: ?>
       <div class="kort-sub"><?=round($watt_naa/1000, 2)?> kW</div>
+      <?php endif; ?>
       <?php else: ?>
       <div class="kort-verdi" style="color:var(--ink-lt)">—</div>
       <?php endif; ?>
@@ -185,7 +202,11 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <div class="kort-etikett">I dag</div>
       <?php if ($kwh_i_dag !== null): ?>
       <div class="kort-verdi"><?=number_format($kwh_i_dag, 2, ',', '&nbsp;')?><span class="kort-enhet">kWh</span></div>
-      <?php if ($dagskostnad !== null): ?><div class="kort-sub">≈ <?=number_format($dagskostnad, 2, ',', '&nbsp;')?> kr nettleie</div><?php endif; ?>
+      <?php if ($dagskostnad_total !== null): ?>
+      <div class="kort-sub">≈ <?=number_format($dagskostnad_total, 2, ',', '&nbsp;')?> kr (spot+nett)</div>
+      <?php elseif ($dagskostnad !== null): ?>
+      <div class="kort-sub">≈ <?=number_format($dagskostnad, 2, ',', '&nbsp;')?> kr nettleie</div>
+      <?php endif; ?>
       <?php else: ?>
       <div class="kort-verdi" style="color:var(--ink-lt)">—</div>
       <?php endif; ?>

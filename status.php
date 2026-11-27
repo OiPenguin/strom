@@ -1,0 +1,338 @@
+<?php
+require_once __DIR__ . '/includes/db.php';
+session_start_sikker();
+krev_innlogging();
+
+$tz  = new DateTimeZone('Europe/Oslo');
+$naa = new DateTimeImmutable('now', $tz);
+
+// ── Pipeline-helse ─────────────────────────────────────────────────────────────
+$ingest_tid = $strom_pdo->query(
+    "SELECT verdi FROM strom_status WHERE nokkel = 'siste_ingest_tid'"
+)->fetchColumn();
+$ingest_sek = $ingest_tid ? (int)(time() - strtotime($ingest_tid)) : null;
+
+// ── Rå-data-statistikk ─────────────────────────────────────────────────────────
+$raa_rad = $strom_pdo->query(
+    'SELECT COUNT(*) ant, MAX(ts) sist_ms FROM strom_raa'
+)->fetch();
+$raa_ant   = (int)$raa_rad['ant'];
+$raa_sist  = $raa_rad['sist_ms'] ? (int)($raa_rad['sist_ms'] / 1000) : null;
+
+$dag_start_ts = (int)(new DateTimeImmutable('today', $tz))->getTimestamp();
+$timer_i_dag  = (int)$strom_pdo->prepare(
+    'SELECT COUNT(DISTINCT FLOOR(ts/3600)) FROM strom_minutt WHERE ts >= ?'
+)->execute([$dag_start_ts]) ? $strom_pdo->query(
+    "SELECT COUNT(DISTINCT FLOOR(ts/3600)) FROM strom_minutt WHERE ts >= $dag_start_ts"
+)->fetchColumn() : 0;
+
+// ── Priser ─────────────────────────────────────────────────────────────────────
+$pris_i_dag_ant = (int)$strom_pdo->prepare(
+    'SELECT COUNT(*) FROM strom_pris WHERE ts >= ?'
+)->execute([$dag_start_ts]) ? $strom_pdo->query(
+    "SELECT COUNT(*) FROM strom_pris WHERE ts >= $dag_start_ts"
+)->fetchColumn() : 0;
+
+$imorgen_start = (int)(new DateTimeImmutable('tomorrow', $tz))->getTimestamp();
+$pris_imorgen_ant = (int)$strom_pdo->query(
+    "SELECT COUNT(*) FROM strom_pris WHERE ts >= $imorgen_start"
+)->fetchColumn();
+
+$pris_sist_ts = $strom_pdo->query('SELECT MAX(ts) FROM strom_pris')->fetchColumn();
+
+// ── Temperatur ─────────────────────────────────────────────────────────────────
+$temp_rad = $strom_pdo->query(
+    'SELECT ts, temp FROM strom_temp ORDER BY ts DESC LIMIT 1'
+)->fetch();
+
+// ── Tabellstørrelser ───────────────────────────────────────────────────────────
+$tabeller = $strom_pdo->query(
+    "SELECT table_name, table_rows, data_length + index_length bytes
+     FROM information_schema.tables
+     WHERE table_schema = DATABASE()
+       AND table_name LIKE 'strom_%'
+     ORDER BY table_name"
+)->fetchAll();
+
+// ── Hjelpere ───────────────────────────────────────────────────────────────────
+function alder_tekst(?int $sek): string {
+    if ($sek === null) return 'aldri';
+    if ($sek < 60)     return $sek . ' sek siden';
+    if ($sek < 3600)   return round($sek / 60) . ' min siden';
+    if ($sek < 86400)  return round($sek / 3600, 1) . ' t siden';
+    return round($sek / 86400, 1) . ' dager siden';
+}
+
+function status_klass(bool $ok, bool $warn = false): string {
+    if ($ok)   return 'ok';
+    if ($warn) return 'warn';
+    return 'feil';
+}
+
+$ingest_ok   = $ingest_sek !== null && $ingest_sek < 900;   // ok < 15 min
+$ingest_warn = $ingest_sek !== null && $ingest_sek < 3600;  // warn < 1 t
+
+$cron_sriptsti = '/var/www/vhosts/100791.webspace.stwcp.net/lak.kvisle.no/strom/scripts';
+?>
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="refresh" content="60">
+<title>Strøm – status</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --ink:#111111;--ink-mid:#444;--ink-lt:#767676;
+  --rule:#d8d8d4;--rule-lt:#ebebeb;
+  --bg:#ffffff;--bg-warm:#faf9f7;
+  --red:#b5262e;--green:#2a6b3a;--amber:#7a4f00;
+  --serif:'Playfair Display',Georgia,serif;
+  --sans:'DM Sans','Helvetica Neue',Arial,sans-serif;
+  --max:1080px;
+}
+html{font-size:16px}
+body{font-family:var(--sans);background:var(--bg);color:var(--ink);min-height:100vh;display:flex;flex-direction:column}
+.top-bar{height:3px;background:var(--ink)}
+header{border-bottom:1px solid var(--rule)}
+.header-top{max-width:var(--max);margin:0 auto;padding:22px 24px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.masthead{font-family:var(--serif);font-size:2rem;font-weight:700;color:var(--ink);letter-spacing:-.03em;text-decoration:none;line-height:1}
+.header-nav{max-width:var(--max);margin:0 auto;padding:0 24px;border-top:1px solid var(--rule-lt);display:flex;overflow-x:auto}
+.header-nav a{font-size:.7rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-mid);text-decoration:none;padding:8px 14px 7px;border-bottom:2px solid transparent;white-space:nowrap;transition:color .15s,border-color .15s}
+.header-nav a:hover,.header-nav a.aktiv{color:var(--ink);border-color:var(--ink)}
+.header-nav a.logout{margin-left:auto;color:var(--ink-lt)}
+main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px}
+.section-head{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+.section-kicker{font-size:.68rem;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--red);white-space:nowrap}
+.section-rule{flex:1;height:1px;background:var(--rule)}
+.seksjon{margin-bottom:40px}
+
+/* Status-rader */
+.status-rad{display:grid;grid-template-columns:220px 1fr auto;gap:0;border:1px solid var(--rule);border-bottom:none}
+.status-rad:last-child{border-bottom:1px solid var(--rule)}
+.status-rad > *{padding:11px 16px;border-bottom:1px solid var(--rule-lt);font-size:.85rem}
+.status-rad > *:first-child{font-weight:500;color:var(--ink-mid);border-right:1px solid var(--rule-lt)}
+.status-rad > *:last-child{text-align:right;min-width:80px}
+.ok  {color:var(--green)}
+.warn{color:var(--amber)}
+.feil{color:var(--red);font-weight:500}
+
+/* Tabellrad */
+.db-tab{width:100%;border-collapse:collapse;font-size:.82rem}
+.db-tab th{text-align:left;font-weight:500;color:var(--ink-lt);font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;padding:8px 12px;border-bottom:2px solid var(--ink)}
+.db-tab td{padding:8px 12px;border-bottom:1px solid var(--rule-lt)}
+.db-tab tr:last-child td{border:none}
+.db-tab td:nth-child(2),.db-tab td:nth-child(3){text-align:right;font-variant-numeric:tabular-nums}
+
+/* Cron-instruksjoner */
+.cron-tab{width:100%;border-collapse:collapse;font-size:.82rem;margin-top:12px}
+.cron-tab th{text-align:left;font-weight:500;color:var(--ink-lt);font-size:.68rem;letter-spacing:.08em;text-transform:uppercase;padding:8px 12px;border-bottom:2px solid var(--ink)}
+.cron-tab td{padding:10px 12px;border-bottom:1px solid var(--rule-lt);vertical-align:top}
+.cron-tab tr:last-child td{border:none}
+code{font-size:.78rem;background:#f0f0f0;padding:2px 6px;border-radius:2px;font-family:monospace}
+pre{font-size:.78rem;background:#f0f0f0;padding:10px 14px;border-radius:2px;overflow-x:auto;white-space:pre-wrap;word-break:break-all}
+
+footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
+.footer-inner{max-width:var(--max);margin:0 auto;display:flex;justify-content:space-between;font-size:.72rem;color:var(--ink-lt);font-weight:300}
+@media(max-width:700px){.status-rad{grid-template-columns:1fr;}.status-rad>*:last-child{text-align:left}}
+</style>
+</head>
+<body>
+<div class="top-bar"></div>
+<header>
+  <div class="header-top">
+    <a class="masthead" href="/">lak.kvisle.no</a>
+  </div>
+  <nav class="header-nav">
+    <a href="/">Oversikt</a>
+    <a href="/strom/">Strøm</a>
+    <a href="/strom/status.php" class="aktiv">Status</a>
+    <a href="/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
+  </nav>
+</header>
+<main>
+
+  <!-- ── Pipeline ─────────────────────────────────────────────────────── -->
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Pipeline</span>
+      <div class="section-rule"></div>
+    </div>
+    <div>
+      <div class="status-rad">
+        <div>Siste ingest</div>
+        <div><?php
+          if ($ingest_tid) {
+              $dt = (new DateTimeImmutable($ingest_tid))->setTimezone($tz);
+              echo htmlspecialchars($dt->format('d.m.Y H:i:s'));
+          } else {
+              echo '<span class="feil">Ingen data mottatt ennå</span>';
+          }
+        ?></div>
+        <div class="<?= $ingest_ok ? 'ok' : ($ingest_warn ? 'warn' : 'feil') ?>">
+          <?= alder_tekst($ingest_sek) ?>
+        </div>
+      </div>
+      <div class="status-rad">
+        <div>Råmålinger totalt</div>
+        <div><?= number_format($raa_ant, 0, ',', '&nbsp;') ?> rader (strom_raa)</div>
+        <div class="<?= $raa_ant > 0 ? 'ok' : 'feil' ?>"><?= $raa_ant > 0 ? 'OK' : 'TOM' ?></div>
+      </div>
+      <div class="status-rad">
+        <div>Siste råmåling</div>
+        <div><?php
+          if ($raa_sist) {
+              $dt = (new DateTimeImmutable('@' . $raa_sist))->setTimezone($tz);
+              echo htmlspecialchars($dt->format('d.m.Y H:i:s'));
+          } else {
+              echo '—';
+          }
+        ?></div>
+        <div class="<?= ($raa_sist && (time() - $raa_sist) < 900) ? 'ok' : 'warn' ?>">
+          <?= $raa_sist ? alder_tekst(time() - $raa_sist) : '—' ?>
+        </div>
+      </div>
+      <div class="status-rad">
+        <div>Timedekke i dag</div>
+        <div><?= (int)$timer_i_dag ?>/<?= $naa->format('G') > 0 ? $naa->format('G') : 1 ?> timer aggregert</div>
+        <div class="<?= $timer_i_dag > 0 ? 'ok' : 'warn' ?>"><?= $timer_i_dag > 0 ? 'OK' : 'NEI' ?></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Priser (cron_pris) ─────────────────────────────────────────── -->
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Spotpriser</span>
+      <div class="section-rule"></div>
+      <?php if (!$pris_i_dag_ant): ?>
+      <span style="font-size:.68rem;color:var(--red)">cron_pris ikke kjørt</span>
+      <?php endif; ?>
+    </div>
+    <div>
+      <div class="status-rad">
+        <div>Priser i dag</div>
+        <div><?= $pris_i_dag_ant ?> timer lastet</div>
+        <div class="<?= $pris_i_dag_ant >= 24 ? 'ok' : ($pris_i_dag_ant > 0 ? 'warn' : 'feil') ?>">
+          <?= $pris_i_dag_ant >= 24 ? 'OK' : ($pris_i_dag_ant > 0 ? 'DELVIS' : 'MANGLER') ?>
+        </div>
+      </div>
+      <div class="status-rad">
+        <div>Priser i morgen</div>
+        <div><?= $pris_imorgen_ant ?> timer lastet</div>
+        <div class="<?= $pris_imorgen_ant >= 24 ? 'ok' : ($pris_imorgen_ant > 0 ? 'warn' : ($naa->format('H') >= 13 ? 'feil' : 'warn')) ?>">
+          <?= $pris_imorgen_ant >= 24 ? 'OK' : ($pris_imorgen_ant > 0 ? 'DELVIS' : ($naa->format('H') >= 13 ? 'MANGLER' : 'Ikke tilgjengelig ennå')) ?>
+        </div>
+      </div>
+      <div class="status-rad">
+        <div>Siste pris-oppdatering</div>
+        <div><?php
+          if ($pris_sist_ts) {
+              $dt = (new DateTimeImmutable('@' . $pris_sist_ts))->setTimezone($tz);
+              echo htmlspecialchars($dt->format('d.m.Y H:i'));
+          } else {
+              echo '<span class="feil">Ingen priser i databasen</span>';
+          }
+        ?></div>
+        <div>—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Temperatur (cron_temp) ────────────────────────────────────── -->
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Utetemperatur</span>
+      <div class="section-rule"></div>
+      <?php if (!$temp_rad): ?>
+      <span style="font-size:.68rem;color:var(--red)">cron_temp ikke kjørt</span>
+      <?php endif; ?>
+    </div>
+    <div>
+      <div class="status-rad">
+        <div>Siste temperaturverdi</div>
+        <div><?php
+          if ($temp_rad) {
+              $dt = (new DateTimeImmutable('@' . $temp_rad['ts']))->setTimezone($tz);
+              echo htmlspecialchars($dt->format('d.m.Y H:i') . ' — ' . number_format($temp_rad['temp'], 1, ',', '') . ' °C');
+          } else {
+              echo '<span class="feil">Ingen temperaturdata</span>';
+          }
+        ?></div>
+        <div class="<?= ($temp_rad && (time() - $temp_rad['ts']) < 7200) ? 'ok' : 'warn' ?>">
+          <?= $temp_rad ? alder_tekst(time() - $temp_rad['ts']) : '—' ?>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Databasetabeller ──────────────────────────────────────────── -->
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Database</span>
+      <div class="section-rule"></div>
+    </div>
+    <table class="db-tab">
+      <thead><tr><th>Tabell</th><th>Rader (est.)</th><th>Størrelse</th></tr></thead>
+      <tbody>
+        <?php foreach ($tabeller as $t):
+          $kb = round($t['bytes'] / 1024);
+          $mb = $kb >= 1024 ? round($kb / 1024, 1) . ' MB' : $kb . ' KB';
+        ?>
+        <tr>
+          <td><code><?= htmlspecialchars($t['table_name']) ?></code></td>
+          <td><?= number_format((int)$t['table_rows'], 0, ',', '&nbsp;') ?></td>
+          <td><?= $mb ?></td>
+        </tr>
+        <?php endforeach; ?>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ── Cron-oppsett ─────────────────────────────────────────────── -->
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Cron-oppsett</span>
+      <div class="section-rule"></div>
+    </div>
+    <p style="font-size:.85rem;color:var(--ink-mid);margin-bottom:12px">
+      Sett opp i <strong>Plesk → Scheduled Tasks</strong> med PHP-binæren (f.eks.
+      <code>/opt/plesk/php/8.3/bin/php</code> eller velg fra nedtrekksliste).
+    </p>
+    <table class="cron-tab">
+      <thead><tr><th>Script</th><th>Frekvens</th><th>Kommando</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr>
+          <td><code>cron_pris.php</code></td>
+          <td>Hvert 30. min</td>
+          <td><code><?= htmlspecialchars($cron_sriptsti) ?>/cron_pris.php</code></td>
+          <td class="<?= $pris_i_dag_ant >= 1 ? 'ok' : 'feil' ?>"><?= $pris_i_dag_ant >= 1 ? 'Kjører' : 'Ikke satt opp' ?></td>
+        </tr>
+        <tr>
+          <td><code>cron_temp.php</code></td>
+          <td>Hver time</td>
+          <td><code><?= htmlspecialchars($cron_sriptsti) ?>/cron_temp.php</code></td>
+          <td class="<?= ($temp_rad && (time() - $temp_rad['ts']) < 7200) ? 'ok' : 'feil' ?>"><?= ($temp_rad && (time() - $temp_rad['ts']) < 7200) ? 'Kjører' : 'Ikke satt opp' ?></td>
+        </tr>
+        <tr>
+          <td><code>cron_sjekk.php</code></td>
+          <td>Hvert 5. min</td>
+          <td><code><?= htmlspecialchars($cron_sriptsti) ?>/cron_sjekk.php</code></td>
+          <td class="warn">Kan ikke verifiseres</td>
+        </tr>
+      </tbody>
+    </table>
+    <p style="font-size:.78rem;color:var(--ink-lt);margin-top:10px">
+      <strong>Merk:</strong> cron-scriptene kjøres utenfor CageFS (faktisk disk-sti).
+      Stien ovenfor er riktig for Plesk Task Scheduler og SSH-kall.
+    </p>
+  </div>
+
+</main>
+<footer><div class="footer-inner"><span>lak.kvisle.no / strøm</span><span>Oppdateres hvert minutt</span></div></footer>
+</body>
+</html>
