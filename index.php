@@ -24,9 +24,9 @@ $stmt = $strom_pdo->prepare(
 $stmt->execute([$fra_24t]);
 $timer_24t = $stmt->fetchAll();
 
-// Siste 30 dager
+// Siste 30 dager (inkl. utetemperatur for sekundær-akse)
 $dogn_30 = array_reverse($strom_pdo->query(
-    'SELECT dato, kwh FROM strom_dogn ORDER BY dato DESC LIMIT 30'
+    'SELECT dato, kwh, utetemp FROM strom_dogn ORDER BY dato DESC LIMIT 30'
 )->fetchAll());
 
 // Chart-data
@@ -38,11 +38,15 @@ foreach ($timer_24t as $t) {
     $timer_watt[]   = (int)$t['watt_snitt'];
 }
 
-$dogn_labels = $dogn_kwh = [];
+$dogn_labels = $dogn_kwh = $dogn_temp = [];
+$har_temp = false;
 foreach ($dogn_30 as $d) {
     [$y, $m, $dag] = explode('-', $d['dato']);
     $dogn_labels[] = "$dag.$m";
     $dogn_kwh[]    = round((float)$d['kwh'], 2);
+    $t = $d['utetemp'] !== null ? round((float)$d['utetemp'], 1) : null;
+    $dogn_temp[]   = $t;
+    if ($t !== null) $har_temp = true;
 }
 
 // Nøkkeltall
@@ -240,7 +244,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <?php endif; ?>
     </div>
     <div class="chart-boks">
-      <div class="chart-tittel">Forbruk per dag – siste 30 dager (kWh)</div>
+      <div class="chart-tittel">Forbruk per dag – siste 30 dager (kWh<?= $har_temp ? ' · °C' : '' ?>)</div>
       <?php if (!empty($dogn_kwh)): ?>
       <div class="chart-wrap"><canvas id="chart30d"></canvas></div>
       <?php else: ?>
@@ -277,9 +281,28 @@ new Chart(document.getElementById('chart30d'), {
   type: 'bar',
   data: {
     labels: <?=json_encode($dogn_labels)?>,
-    datasets: [{ data: <?=json_encode($dogn_kwh)?>, backgroundColor: '#111111', borderRadius: 2 }]
+    datasets: [
+      { type:'bar',  data: <?=json_encode($dogn_kwh)?>, backgroundColor:'#111111', borderRadius:2, yAxisID:'y', order:2 },
+      <?php if ($har_temp): ?>
+      { type:'line', data: <?=json_encode($dogn_temp)?>, borderColor:'#b5262e', backgroundColor:'transparent',
+        borderWidth:1.5, pointRadius:2, pointBackgroundColor:'#b5262e',
+        yAxisID:'y2', order:1, spanGaps:false }
+      <?php endif; ?>
+    ]
   },
-  options: opts
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x:  { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 0 } },
+      y:  { grid: { color: '#ebebeb' }, ticks: { font: { size: 10 } }, beginAtZero: true, position:'left' },
+      <?php if ($har_temp): ?>
+      y2: { position:'right', grid: { drawOnChartArea: false },
+            ticks: { font: { size: 9 }, color:'#b5262e',
+                     callback: v => v + '°' } }
+      <?php endif; ?>
+    }
+  }
 });
 <?php endif; ?>
 </script>
