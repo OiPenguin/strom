@@ -69,6 +69,11 @@ if (file_exists($us)) {
 }
 echo "\n";
 
+echo "=== export_debug.log ===\n";
+$dlogg = $rot . '/logs/export_debug.log';
+echo file_exists($dlogg) ? file_get_contents($dlogg) : "Ingen debug-logg ennå\n";
+echo "\n";
+
 echo "=== deploy.log (siste 10 linjer) ===\n";
 $logg = $rot . '/logs/deploy.log';
 if (file_exists($logg)) {

@@ -14,7 +14,17 @@ $kropp  = file_get_contents('php://input');
 $sig    = $_SERVER['HTTP_X_EXPORT_SIG'] ?? '';
 $secret = defined('STROM_EXPORT_SECRET') ? STROM_EXPORT_SECRET : 'cd50d0a93d727dc853a2c74452569865c28a65a40312e5cb3b6ca31816de3fb7';
 
-if (!$sig || !hash_equals(hash_hmac('sha256', $kropp, $secret), $sig)) {
+$forventet = hash_hmac('sha256', $kropp, $secret);
+if (!$sig || !hash_equals($forventet, $sig)) {
+    $logg_dir = dirname(__DIR__) . '/logs';
+    if (!is_dir($logg_dir)) mkdir($logg_dir, 0755, true);
+    file_put_contents($logg_dir . '/export_debug.log',
+        date('[Y-m-d H:i:s]')
+        . ' kropp_len=' . strlen($kropp)
+        . ' secret_kilde=' . (defined('STROM_EXPORT_SECRET') ? 'config' : 'hardkodet')
+        . ' forventet=' . substr($forventet, 0, 12) . '...'
+        . ' mottatt_sig=' . substr($sig, 0, 12) . '...'
+        . "\n", FILE_APPEND);
     http_response_code(403);
     exit('Ugyldig signatur');
 }
