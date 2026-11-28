@@ -6,6 +6,10 @@ krev_innlogging();
 $tz  = new DateTimeZone('Europe/Oslo');
 $naa = new DateTimeImmutable('now', $tz);
 
+$is_sqlite  = $strom_pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
+$sqlite_sti = __DIR__ . '/data/strom.sqlite';
+$export_sek = is_file($sqlite_sti) ? (time() - filemtime($sqlite_sti)) : null;
+
 // ── Pipeline-helse ─────────────────────────────────────────────────────────────
 $ingest_tid = $strom_pdo->query(
     "SELECT verdi FROM strom_status WHERE nokkel = 'siste_ingest_tid'"
@@ -21,7 +25,7 @@ $raa_sist  = $raa_rad['sist_ms'] ? (int)($raa_rad['sist_ms'] / 1000) : null;
 
 $dag_start_ts = (int)(new DateTimeImmutable('today', $tz))->getTimestamp();
 $stmt_timer = $strom_pdo->prepare(
-    'SELECT COUNT(DISTINCT FLOOR(ts/3600)) FROM strom_minutt WHERE ts >= ?'
+    'SELECT COUNT(DISTINCT ' . ($is_sqlite ? 'ts/3600' : 'FLOOR(ts/3600)') . ') FROM strom_minutt WHERE ts >= ?'
 );
 $stmt_timer->execute([$dag_start_ts]);
 $timer_i_dag = (int)$stmt_timer->fetchColumn();
@@ -43,8 +47,8 @@ $temp_rad = $strom_pdo->query(
     'SELECT ts, temp FROM strom_temp ORDER BY ts DESC LIMIT 1'
 )->fetch();
 
-// ── Tabellstørrelser ───────────────────────────────────────────────────────────
-$tabeller = $strom_pdo->query(
+// ── Tabellstørrelser (bare MariaDB – information_schema finnes ikke i SQLite) ─
+$tabeller = $is_sqlite ? [] : $strom_pdo->query(
     "SELECT table_name, table_rows, data_length + index_length bytes
      FROM information_schema.tables
      WHERE table_schema = DATABASE()
@@ -274,6 +278,16 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <span class="section-kicker">Database</span>
       <div class="section-rule"></div>
     </div>
+    <?php if ($is_sqlite): ?>
+    <p style="font-size:.85rem;color:var(--ink-mid);margin-bottom:8px">
+      Web-dashboard leser fra SQLite-speil (MariaDB utilgjengelig via CageFS-proxy).
+      <?php if ($export_sek !== null): ?>
+      Speilet ble sist oppdatert <strong><?= $export_sek < 60 ? $export_sek . ' sek' : round($export_sek / 60, 1) . ' min' ?></strong> siden.
+      <?php else: ?>
+      <span class="feil">Speil ikke funnet – cron_export.php er ikke satt opp.</span>
+      <?php endif; ?>
+    </p>
+    <?php else: ?>
     <table class="db-tab">
       <thead><tr><th>Tabell</th><th>Rader (est.)</th><th>Størrelse</th></tr></thead>
       <tbody>
@@ -289,6 +303,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
         <?php endforeach; ?>
       </tbody>
     </table>
+    <?php endif; ?>
   </div>
 
   <!-- ── Cron-oppsett ─────────────────────────────────────────────── -->
@@ -322,11 +337,24 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
           <td><code><?= htmlspecialchars($cron_scriptsti) ?>/cron_sjekk.php</code></td>
           <td class="warn">Kan ikke verifiseres</td>
         </tr>
+        <tr>
+          <td><code>cron_export.php</code></td>
+          <td>Hvert minutt</td>
+          <td><code><?= htmlspecialchars($cron_scriptsti) ?>/cron_export.php</code></td>
+          <td class="<?= $export_sek !== null && $export_sek < 120 ? 'ok' : ($export_sek !== null ? 'warn' : 'feil') ?>">
+            <?php
+              if ($export_sek === null)       echo 'Ikke satt opp';
+              elseif ($export_sek < 120)      echo 'Kjører';
+              else                            echo 'Gammel (' . round($export_sek / 60) . ' min)';
+            ?>
+          </td>
+        </tr>
       </tbody>
     </table>
     <p style="font-size:.78rem;color:var(--ink-lt);margin-top:10px">
       <strong>Merk:</strong> cron-scriptene kjøres utenfor CageFS (faktisk disk-sti).
       Stien ovenfor er riktig for Plesk Task Scheduler og SSH-kall.
+      <code>cron_export.php</code> skriver SQLite-speil til cage-visible <code>httpdocs/strom/data/</code>.
     </p>
   </div>
 
