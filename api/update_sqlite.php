@@ -69,7 +69,7 @@ $sq->exec('CREATE TABLE IF NOT EXISTS strom_pris (
     ts INTEGER PRIMARY KEY, kr REAL, nivaa TEXT)');
 
 $sq->exec('CREATE TABLE IF NOT EXISTS strom_temp (
-    ts INTEGER PRIMARY KEY, temp REAL)');
+    ts INTEGER PRIMARY KEY, temp REAL, nedbor REAL, vind_ms REAL)');
 
 $sq->exec('CREATE TABLE IF NOT EXISTS strom_status (
     nokkel TEXT PRIMARY KEY, verdi TEXT, oppdatert TEXT)');

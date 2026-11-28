@@ -34,7 +34,7 @@ $timer_labels = $timer_kwh = $timer_watt = [];
 foreach ($timer_24t as $t) {
     $dt = (new DateTimeImmutable('@' . $t['ts']))->setTimezone($tz);
     $timer_labels[] = $dt->format('H:i');
-    $timer_kwh[]    = round((float)$t['kwh'], 3);
+    $timer_kwh[]    = round((float)$t['kwh'] / 1000, 3);
     $timer_watt[]   = (int)$t['watt_snitt'];
 }
 
@@ -43,7 +43,7 @@ $har_temp = false;
 foreach ($dogn_30 as $d) {
     [$y, $m, $dag] = explode('-', $d['dato']);
     $dogn_labels[] = "$dag.$m";
-    $dogn_kwh[]    = round((float)$d['kwh'], 2);
+    $dogn_kwh[]    = round((float)$d['kwh'] / 1000, 2);
     $t = $d['utetemp'] !== null ? round((float)$d['utetemp'], 1) : null;
     $dogn_temp[]   = $t;
     if ($t !== null) $har_temp = true;
@@ -67,7 +67,11 @@ $pris_rad = $strom_pdo->prepare('SELECT kr, nivaa FROM strom_pris WHERE ts = ?')
 $pris_rad->execute([$time_ts]);
 $spotpris = $pris_rad->fetch() ?: null;
 
-$total_kr_kwh    = $spotpris ? round($spotpris['kr'] + $nettleie_per_kwh, 4) : null;
+// Strømstøtte: staten dekker 90% av det over terskel (konfigurerbart i config.php)
+$stotte_terskel  = defined('STROMSTOTTE_TERSKEL') ? STROMSTOTTE_TERSKEL : 0.73;
+$stotte_per_kwh  = $spotpris ? max(0, ($spotpris['kr'] - $stotte_terskel) * 0.90) : 0;
+$netto_spot      = $spotpris ? $spotpris['kr'] - $stotte_per_kwh : null;
+$total_kr_kwh    = $netto_spot !== null ? round($netto_spot + $nettleie_per_kwh, 4) : null;
 $kostnad_per_time = ($total_kr_kwh && $watt_naa !== null)
     ? round($total_kr_kwh * $watt_naa / 1000, 2) : null;
 $dagskostnad_total = ($total_kr_kwh && $kwh_i_dag !== null)
@@ -94,8 +98,8 @@ if ($watt_naa !== null) {
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --ink:#111111;--ink-mid:#444;--ink-lt:#767676;
-  --rule:#d8d8d4;--rule-lt:#ebebeb;
+  --ink:#111111;--ink-mid:#333;--ink-lt:#555555;
+  --rule:#d8d8d4;--rule-lt:#e8e8e4;
   --bg:#ffffff;--bg-warm:#faf9f7;
   --red:#b5262e;--green:#2a6b3a;--amber:#7a4f00;
   --serif:'Playfair Display',Georgia,serif;
@@ -108,20 +112,21 @@ body{font-family:var(--sans);background:var(--bg);color:var(--ink);min-height:10
 header{border-bottom:1px solid var(--rule)}
 .header-top{max-width:var(--max);margin:0 auto;padding:22px 24px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
 .masthead{font-family:var(--serif);font-size:2rem;font-weight:700;color:var(--ink);letter-spacing:-.03em;text-decoration:none;line-height:1}
-.header-dateline{font-size:.72rem;color:var(--ink-lt);letter-spacing:.06em;text-transform:uppercase;text-align:right;line-height:1.6}
+.header-dateline{font-size:.8rem;color:var(--ink-lt);letter-spacing:.06em;text-transform:uppercase;text-align:right;line-height:1.6}
 .header-nav{max-width:var(--max);margin:0 auto;padding:0 24px;border-top:1px solid var(--rule-lt);display:flex;overflow-x:auto}
-.header-nav a{font-size:.7rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-mid);text-decoration:none;padding:8px 14px 7px;border-bottom:2px solid transparent;white-space:nowrap;transition:color .15s,border-color .15s}
+.header-nav a{font-size:.8rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-mid);text-decoration:none;padding:9px 16px 8px;border-bottom:2px solid transparent;white-space:nowrap;transition:color .15s,border-color .15s}
 .header-nav a:hover,.header-nav a.aktiv{color:var(--ink);border-color:var(--ink)}
+.header-nav a.portal-link{color:var(--ink-lt)}
 .header-nav a.logout{margin-left:auto;color:var(--ink-lt)}
 main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px}
 .section-head{display:flex;align-items:center;gap:12px;margin-bottom:28px}
-.section-kicker{font-size:.68rem;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--red);white-space:nowrap}
+.section-kicker{font-size:.82rem;font-weight:500;letter-spacing:.10em;text-transform:uppercase;color:var(--red);white-space:nowrap}
 .section-rule{flex:1;height:1px;background:var(--rule)}
 
 /* Nøkkeltall */
 .kort-rad{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule);margin-bottom:40px}
 .kort{background:var(--bg);padding:24px 20px}
-.kort-etikett{font-size:.65rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:10px}
+.kort-etikett{font-size:.78rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:10px}
 .kort-verdi{font-family:var(--serif);font-size:2.2rem;font-weight:700;line-height:1;letter-spacing:-.02em}
 .kort-enhet{font-size:.8rem;font-weight:400;color:var(--ink-mid);margin-left:4px;font-family:var(--sans)}
 .kort-sub{font-size:.72rem;color:var(--ink-lt);margin-top:6px;font-weight:300}
@@ -136,7 +141,7 @@ main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px
 /* Grafer */
 .chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:40px}
 .chart-boks{border:1px solid var(--rule);padding:20px 20px 16px}
-.chart-tittel{font-size:.68rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:16px}
+.chart-tittel{font-size:.78rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:16px}
 .chart-wrap{position:relative;height:220px}
 
 /* Ingen data */
@@ -162,13 +167,14 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 <div class="top-bar"></div>
 <header>
   <div class="header-top">
-    <a class="masthead" href="/">lak.kvisle.no</a>
+    <a class="masthead" href="/strom/">lak.kvisle.no</a>
     <div class="header-dateline"><?=date('l')?><br><?=date('j. F Y')?></div>
   </div>
   <nav class="header-nav">
-    <a href="/">Oversikt</a>
     <a href="/strom/" class="aktiv">Strøm</a>
+    <a href="/strom/vaer.php">Vær</a>
     <a href="/strom/status.php">Status</a>
+    <a href="/" class="portal-link">Portal</a>
     <a href="/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
   </nav>
 </header>

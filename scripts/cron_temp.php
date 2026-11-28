@@ -15,7 +15,7 @@ $lon = urlencode(STROM_LON);
 
 // 7 dagers historikk + 2 dager fremover, UTC
 $url = "https://api.open-meteo.com/v1/forecast?latitude={$lat}&longitude={$lon}"
-     . "&hourly=temperature_2m&past_days=7&forecast_days=2&timezone=GMT";
+     . "&hourly=temperature_2m,precipitation,wind_speed_10m&past_days=7&forecast_days=2&timezone=GMT";
 
 $kontekst = stream_context_create(['http' => [
     'timeout'    => 30,
@@ -33,21 +33,33 @@ if (!isset($data['hourly']['time'], $data['hourly']['temperature_2m'])) {
     exit(1);
 }
 
-$tider  = $data['hourly']['time'];
-$temper = $data['hourly']['temperature_2m'];
+// Legg til kolonner hvis de ikke finnes (kjøres bare første gang)
+try {
+    $strom_pdo->exec('ALTER TABLE strom_temp ADD COLUMN nedbor REAL');
+    $strom_pdo->exec('ALTER TABLE strom_temp ADD COLUMN vind_ms REAL');
+} catch (PDOException) { /* kolonner finnes allerede */ }
 
-$ins    = $strom_pdo->prepare(
-    'INSERT INTO strom_temp (ts, temp) VALUES (:ts, :temp)
-     ON DUPLICATE KEY UPDATE temp=VALUES(temp)'
+$tider   = $data['hourly']['time'];
+$temper  = $data['hourly']['temperature_2m'];
+$nedbor  = $data['hourly']['precipitation'] ?? [];
+$vind    = $data['hourly']['wind_speed_10m'] ?? [];
+
+$ins = $strom_pdo->prepare(
+    'INSERT INTO strom_temp (ts, temp, nedbor, vind_ms) VALUES (:ts, :temp, :nedbor, :vind)
+     ON DUPLICATE KEY UPDATE temp=VALUES(temp), nedbor=VALUES(nedbor), vind_ms=VALUES(vind_ms)'
 );
 $antall = 0;
 foreach ($tider as $i => $tid) {
     $c = $temper[$i] ?? null;
     if ($c === null) continue;
-    // open-meteo returnerer "2024-01-01T12:00" uten sone – er UTC (GMT)
     $ts = (int)(new DateTimeImmutable($tid, new DateTimeZone('UTC')))->getTimestamp();
-    $ins->execute([':ts' => $ts, ':temp' => (float)$c]);
+    $ins->execute([
+        ':ts'    => $ts,
+        ':temp'  => (float)$c,
+        ':nedbor' => isset($nedbor[$i]) ? (float)$nedbor[$i] : null,
+        ':vind'  => isset($vind[$i]) ? (float)$vind[$i] : null,
+    ]);
     $antall++;
 }
 
-echo date('H:i:s') . " cron_temp: lagret $antall temperaturverdier\n";
+echo date('H:i:s') . " cron_temp: lagret $antall verdier (temp + nedbør + vind)\n";

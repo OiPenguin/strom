@@ -1,0 +1,194 @@
+<?php
+require_once __DIR__ . '/includes/db.php';
+session_start_sikker();
+krev_innlogging();
+
+$tz  = new DateTimeZone('Europe/Oslo');
+$naa = new DateTimeImmutable('now', $tz);
+
+// 30 dager historikk + 2 dager fremover
+$fra_ts = $naa->getTimestamp() - 30 * 86400;
+$stmt   = $strom_pdo->prepare(
+    'SELECT ts, temp, nedbor, vind_ms FROM strom_temp WHERE ts >= ? ORDER BY ts'
+);
+$stmt->execute([$fra_ts]);
+$rader = $stmt->fetchAll();
+
+$labels = $temp_data = $nedbor_data = $vind_data = [];
+$har_nedbor = $har_vind = false;
+
+foreach ($rader as $r) {
+    $dt       = (new DateTimeImmutable('@' . $r['ts']))->setTimezone($tz);
+    $labels[] = $dt->format('d.m H:i');
+    $temp_data[]   = $r['temp'] !== null  ? round((float)$r['temp'], 1)   : null;
+    $nedbor_data[] = $r['nedbor'] !== null ? round((float)$r['nedbor'], 1) : null;
+    $vind_data[]   = $r['vind_ms'] !== null ? round((float)$r['vind_ms'] * 3.6, 1) : null; // m/s → km/t
+    if ($r['nedbor'] !== null)  $har_nedbor = true;
+    if ($r['vind_ms'] !== null) $har_vind   = true;
+}
+
+$siste_temp = !empty($temp_data) ? end($temp_data) : null;
+$siste_ts   = !empty($rader) ? (int)end($rader)['ts'] : null;
+?>
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<meta http-equiv="refresh" content="1800">
+<title>Vær – lak.kvisle.no</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --ink:#111111;--ink-mid:#333;--ink-lt:#555555;
+  --rule:#d8d8d4;--rule-lt:#e8e8e4;
+  --bg:#ffffff;--red:#b5262e;--green:#2a6b3a;--blue:#1a4f8a;
+  --serif:'Playfair Display',Georgia,serif;
+  --sans:'DM Sans','Helvetica Neue',Arial,sans-serif;
+  --max:1080px;
+}
+html{font-size:16px}
+body{font-family:var(--sans);background:var(--bg);color:var(--ink);min-height:100vh;display:flex;flex-direction:column}
+.top-bar{height:3px;background:var(--ink)}
+header{border-bottom:1px solid var(--rule)}
+.header-top{max-width:var(--max);margin:0 auto;padding:22px 24px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.masthead{font-family:var(--serif);font-size:2rem;font-weight:700;color:var(--ink);letter-spacing:-.03em;text-decoration:none;line-height:1}
+.header-dateline{font-size:.8rem;color:var(--ink-lt);letter-spacing:.06em;text-transform:uppercase;text-align:right;line-height:1.6}
+.header-nav{max-width:var(--max);margin:0 auto;padding:0 24px;border-top:1px solid var(--rule-lt);display:flex;overflow-x:auto}
+.header-nav a{font-size:.8rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-mid);text-decoration:none;padding:9px 16px 8px;border-bottom:2px solid transparent;white-space:nowrap;transition:color .15s,border-color .15s}
+.header-nav a:hover,.header-nav a.aktiv{color:var(--ink);border-color:var(--ink)}
+.header-nav a.portal-link{color:var(--ink-lt)}
+.header-nav a.logout{margin-left:auto;color:var(--ink-lt)}
+main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px}
+.section-head{display:flex;align-items:center;gap:12px;margin-bottom:28px}
+.section-kicker{font-size:.82rem;font-weight:500;letter-spacing:.10em;text-transform:uppercase;color:var(--red);white-space:nowrap}
+.section-rule{flex:1;height:1px;background:var(--rule)}
+.kort-rad{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule);margin-bottom:40px}
+.kort{background:var(--bg);padding:24px 20px}
+.kort-etikett{font-size:.78rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:10px}
+.kort-verdi{font-family:var(--serif);font-size:2.2rem;font-weight:700;line-height:1;letter-spacing:-.02em}
+.kort-enhet{font-size:.8rem;font-weight:400;color:var(--ink-mid);margin-left:4px;font-family:var(--sans)}
+.kort-sub{font-size:.78rem;color:var(--ink-lt);margin-top:6px}
+.chart-boks{border:1px solid var(--rule);padding:20px 20px 16px;margin-bottom:24px}
+.chart-tittel{font-size:.78rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:16px}
+.chart-wrap{position:relative;height:200px}
+.ingen-data{text-align:center;font-family:var(--serif);font-style:italic;color:var(--ink-lt);padding:60px 0}
+footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
+.footer-inner{max-width:var(--max);margin:0 auto;display:flex;justify-content:space-between;font-size:.8rem;color:var(--ink-lt);font-weight:300}
+@media(max-width:600px){.kort-rad{grid-template-columns:repeat(2,1fr)}.kort-verdi{font-size:1.6rem}main{padding:20px 16px 60px}}
+</style>
+</head>
+<body>
+<div class="top-bar"></div>
+<header>
+  <div class="header-top">
+    <a class="masthead" href="/strom/">lak.kvisle.no</a>
+    <div class="header-dateline"><?=$naa->format('l')?><br><?=$naa->format('j. F Y')?></div>
+  </div>
+  <nav class="header-nav">
+    <a href="/strom/">Strøm</a>
+    <a href="/strom/vaer.php" class="aktiv">Vær</a>
+    <a href="/strom/status.php">Status</a>
+    <a href="/" class="portal-link">Portal</a>
+    <a href="/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
+  </nav>
+</header>
+<main>
+  <div class="section-head">
+    <span class="section-kicker">Vær</span>
+    <div class="section-rule"></div>
+    <?php if ($siste_ts): ?>
+    <span style="font-size:.78rem;color:var(--ink-lt)">
+      Data: open-meteo · <?= $siste_ts ? (new DateTimeImmutable('@'.$siste_ts))->setTimezone($tz)->format('d.m H:i') : '—' ?>
+    </span>
+    <?php endif; ?>
+  </div>
+
+  <?php if (empty($rader)): ?>
+    <div class="ingen-data">Ingen værdata ennå – sett opp cron_temp.php</div>
+  <?php else: ?>
+
+  <div class="kort-rad">
+    <div class="kort">
+      <div class="kort-etikett">Nå ute</div>
+      <?php if ($siste_temp !== null): ?>
+      <div class="kort-verdi" style="color:<?= $siste_temp < 0 ? '#1a4f8a' : ($siste_temp > 20 ? '#b5262e' : '#111') ?>"><?= number_format($siste_temp, 1, ',', '') ?><span class="kort-enhet">°C</span></div>
+      <?php else: ?><div class="kort-verdi" style="color:#ccc">—</div><?php endif; ?>
+    </div>
+    <?php if ($har_nedbor): $nedbor_siste_24t = array_sum(array_slice($nedbor_data, -24)); ?>
+    <div class="kort">
+      <div class="kort-etikett">Nedbør siste 24t</div>
+      <div class="kort-verdi"><?= number_format($nedbor_siste_24t, 1, ',', '') ?><span class="kort-enhet">mm</span></div>
+    </div>
+    <?php endif; ?>
+    <?php if ($har_vind): $vind_siste = end($vind_data); ?>
+    <div class="kort">
+      <div class="kort-etikett">Vind nå</div>
+      <div class="kort-verdi"><?= $vind_siste !== null ? number_format($vind_siste, 0, ',', '') : '—' ?><span class="kort-enhet">km/t</span></div>
+    </div>
+    <?php endif; ?>
+  </div>
+
+  <div class="chart-boks">
+    <div class="chart-tittel">Temperatur siste 30 dager (°C)</div>
+    <div class="chart-wrap"><canvas id="chartTemp"></canvas></div>
+  </div>
+
+  <?php if ($har_nedbor): ?>
+  <div class="chart-boks">
+    <div class="chart-tittel">Nedbør siste 30 dager (mm/time)</div>
+    <div class="chart-wrap"><canvas id="chartNedbor"></canvas></div>
+  </div>
+  <?php endif; ?>
+
+  <?php endif; ?>
+</main>
+<footer><div class="footer-inner"><span>lak.kvisle.no / vær</span><span>Kilde: open-meteo.com</span></div></footer>
+
+<script>
+const baseOpts = {
+  responsive: true, maintainAspectRatio: false,
+  plugins: { legend: { display: false } },
+  scales: {
+    x: { grid: { display: false }, ticks: { font: { size: 10 }, maxTicksLimit: 12, maxRotation: 0 } },
+    y: { grid: { color: '#ebebeb' }, ticks: { font: { size: 10 } } }
+  }
+};
+<?php if (!empty($temp_data)): ?>
+new Chart(document.getElementById('chartTemp'), {
+  type: 'line',
+  data: {
+    labels: <?= json_encode($labels) ?>,
+    datasets: [{
+      data: <?= json_encode($temp_data) ?>,
+      borderColor: '#b5262e', backgroundColor: 'rgba(181,38,46,.06)',
+      borderWidth: 1.5, pointRadius: 0, fill: true, spanGaps: false
+    }]
+  },
+  options: { ...baseOpts, scales: { ...baseOpts.scales,
+    y: { ...baseOpts.scales.y,
+      ticks: { font: { size: 10 }, callback: v => v + '°' } } } }
+});
+<?php endif; ?>
+<?php if ($har_nedbor): ?>
+new Chart(document.getElementById('chartNedbor'), {
+  type: 'bar',
+  data: {
+    labels: <?= json_encode($labels) ?>,
+    datasets: [{
+      data: <?= json_encode($nedbor_data) ?>,
+      backgroundColor: '#1a4f8a', borderRadius: 1
+    }]
+  },
+  options: { ...baseOpts, scales: { ...baseOpts.scales,
+    y: { ...baseOpts.scales.y, beginAtZero: true,
+         ticks: { font: { size: 10 }, callback: v => v + ' mm' } } } }
+});
+<?php endif; ?>
+</script>
+</body>
+</html>

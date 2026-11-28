@@ -89,7 +89,7 @@ $cron_scriptsti = '/var/www/vhosts/100791.webspace.stwcp.net/lak.kvisle.no/strom
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
-  --ink:#111111;--ink-mid:#444;--ink-lt:#767676;
+  --ink:#111111;--ink-mid:#333;--ink-lt:#555555;
   --rule:#d8d8d4;--rule-lt:#ebebeb;
   --bg:#ffffff;--bg-warm:#faf9f7;
   --red:#b5262e;--green:#2a6b3a;--amber:#7a4f00;
@@ -104,8 +104,9 @@ header{border-bottom:1px solid var(--rule)}
 .header-top{max-width:var(--max);margin:0 auto;padding:22px 24px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
 .masthead{font-family:var(--serif);font-size:2rem;font-weight:700;color:var(--ink);letter-spacing:-.03em;text-decoration:none;line-height:1}
 .header-nav{max-width:var(--max);margin:0 auto;padding:0 24px;border-top:1px solid var(--rule-lt);display:flex;overflow-x:auto}
-.header-nav a{font-size:.7rem;font-weight:500;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-mid);text-decoration:none;padding:8px 14px 7px;border-bottom:2px solid transparent;white-space:nowrap;transition:color .15s,border-color .15s}
+.header-nav a{font-size:.8rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-mid);text-decoration:none;padding:9px 16px 8px;border-bottom:2px solid transparent;white-space:nowrap;transition:color .15s,border-color .15s}
 .header-nav a:hover,.header-nav a.aktiv{color:var(--ink);border-color:var(--ink)}
+.header-nav a.portal-link{color:var(--ink-lt)}
 .header-nav a.logout{margin-left:auto;color:var(--ink-lt)}
 main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px}
 .section-head{display:flex;align-items:center;gap:12px;margin-bottom:20px}
@@ -147,12 +148,13 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 <div class="top-bar"></div>
 <header>
   <div class="header-top">
-    <a class="masthead" href="/">lak.kvisle.no</a>
+    <a class="masthead" href="/strom/">lak.kvisle.no</a>
   </div>
   <nav class="header-nav">
-    <a href="/">Oversikt</a>
     <a href="/strom/">Strøm</a>
+    <a href="/strom/vaer.php">Vær</a>
     <a href="/strom/status.php" class="aktiv">Status</a>
+    <a href="/" class="portal-link">Portal</a>
     <a href="/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
   </nav>
 </header>
@@ -354,7 +356,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
     <p style="font-size:.78rem;color:var(--ink-lt);margin-top:10px">
       <strong>Merk:</strong> cron-scriptene kjøres utenfor CageFS (faktisk disk-sti).
       Stien ovenfor er riktig for Plesk Task Scheduler og SSH-kall.
-      <code>cron_export.php</code> skriver SQLite-speil til cage-visible <code>httpdocs/strom/data/</code>.
+      <code>cron_export.php</code> sender data via HTTP POST til <code>api/update_sqlite.php</code> som skriver SQLite inne i CageFS.
     </p>
   </div>
 
