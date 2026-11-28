@@ -9,10 +9,15 @@ if (php_sapi_name() !== 'cli') { http_response_code(403); exit; }
 require_once dirname(__DIR__) . '/includes/config.php';
 
 // SQLite-destinasjon: cage-visible httpdocs/strom/data/
-// Fallback: antar at SSH-deployed strom/ ligger ett nivå over httpdocs/
-$maal_dir = defined('STROM_DATA_PATH')
-    ? STROM_DATA_PATH
-    : dirname(dirname(__DIR__)) . '/httpdocs/strom/data';
+// Fungerer fra begge stier: httpdocs/strom/ (cage-visible) og lak.kvisle.no/strom/ (SSH-deployed)
+$strom_rot = dirname(__DIR__);
+if (defined('STROM_DATA_PATH')) {
+    $maal_dir = STROM_DATA_PATH;
+} elseif (strpos($strom_rot, '/httpdocs/') !== false) {
+    $maal_dir = $strom_rot . '/data';                                 // kjører fra cage-visible
+} else {
+    $maal_dir = dirname($strom_rot) . '/httpdocs/strom/data';         // kjører fra SSH-deployed
+}
 
 if (!is_dir($maal_dir)) {
     if (!mkdir($maal_dir, 0755, true)) {
