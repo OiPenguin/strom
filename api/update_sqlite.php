@@ -10,27 +10,23 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 require_once dirname(__DIR__) . '/includes/config.php';
 
-$kropp  = file_get_contents('php://input');
-$sig    = $_SERVER['HTTP_X_EXPORT_SIG'] ?? '';
-$secret = defined('STROM_EXPORT_SECRET') ? STROM_EXPORT_SECRET : 'cd50d0a93d727dc853a2c74452569865c28a65a40312e5cb3b6ca31816de3fb7';
+$kropp_raw = file_get_contents('php://input');
+$sig       = $_SERVER['HTTP_X_EXPORT_SIG'] ?? '';
+$secret    = defined('STROM_EXPORT_SECRET') ? STROM_EXPORT_SECRET : 'cd50d0a93d727dc853a2c74452569865c28a65a40312e5cb3b6ca31816de3fb7';
 
-$forventet = hash_hmac('sha256', $kropp, $secret);
-if (!$sig || !hash_equals($forventet, $sig)) {
-    $logg_dir = dirname(__DIR__) . '/logs';
-    if (!is_dir($logg_dir)) mkdir($logg_dir, 0755, true);
-    file_put_contents($logg_dir . '/export_debug.log',
-        date('[Y-m-d H:i:s]')
-        . ' kropp_len=' . strlen($kropp)
-        . ' secret_kilde=' . (defined('STROM_EXPORT_SECRET') ? 'config' : 'hardkodet')
-        . ' forventet=' . substr($forventet, 0, 12) . '...'
-        . ' mottatt_sig=' . substr($sig, 0, 12) . '...'
-        . "\n", FILE_APPEND);
+// LiteSpeed kan dekomprimere gzip-body automatisk — håndter begge tilfeller
+if (strlen($kropp_raw) >= 2 && ord($kropp_raw[0]) === 0x1f && ord($kropp_raw[1]) === 0x8b) {
+    $json = gzdecode($kropp_raw);
+    if ($json === false) { http_response_code(400); exit('Dekompresjonfeil'); }
+} else {
+    $json = $kropp_raw;  // allerede dekomprimert av web-server
+}
+
+// HMAC verifiseres på JSON (etter evt. dekomprimering)
+if (!$sig || !hash_equals(hash_hmac('sha256', $json, $secret), $sig)) {
     http_response_code(403);
     exit('Ugyldig signatur');
 }
-
-$json = gzdecode($kropp);
-if ($json === false) { http_response_code(400); exit('Dekompresjonfeil'); }
 
 $data = json_decode($json, true);
 if (!is_array($data)) { http_response_code(400); exit('Ugyldig JSON'); }
