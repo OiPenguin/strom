@@ -32,10 +32,33 @@ foreach (glob($rot . '/logs/*') ?: [] as $f) {
 }
 echo "\n";
 
-echo "=== deploy.log ===\n";
+echo "=== FILER I includes/ ===\n";
+foreach (glob($rot . '/includes/*') ?: [] as $f) {
+    echo basename($f) . "\n";
+}
+echo "\n";
+
+echo "=== FILER I data/ ===\n";
+foreach (glob($rot . '/data/*') ?: [] as $f) {
+    echo basename($f) . "\n";
+}
+echo "\n";
+
+echo "=== SKRIVE-TEST data/ ===\n";
+$test_fil = $rot . '/data/.write_test';
+if (file_put_contents($test_fil, '1') !== false) {
+    echo "OK – kan skrive til data/\n";
+    unlink($test_fil);
+} else {
+    echo "FEIL – kan ikke skrive til data/\n";
+}
+echo "\n";
+
+echo "=== deploy.log (siste 10 linjer) ===\n";
 $logg = $rot . '/logs/deploy.log';
 if (file_exists($logg)) {
-    echo file_get_contents($logg);
+    $linjer = file($logg);
+    echo implode('', array_slice($linjer, -10));
 } else {
     echo "IKKE FUNNET: $logg\n";
 }
