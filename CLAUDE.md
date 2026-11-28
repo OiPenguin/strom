@@ -22,11 +22,11 @@ Pipelinen bruker SSH-deployed strom/ (eldre kopi, utenfor CageFS).
 | Host | localhost |
 | Port | 3306 |
 | Database | strom |
-| Bruker | kuffokex |
-| Passord | UMU9EGl6 |
+| Bruker | se config.php |
+| Passord | se `includes/config.php` på serveren (ikke i git) |
 
-Passordet ble endret 28.11.2026 fra `UMU9EGl6^n` til `UMU9EGl6`.
-Årsak: `^`-tegn forstyrrer CageFS MySQL-proxy-autentisering.
+Passordet ble endret 28.11.2026 (fjernet `^`-tegn som forstyrret CageFS MySQL-proxy-autentisering).
+Faktisk verdi ligger i `includes/config.php` som er ekskludert fra git via `.gitignore`.
 
 Passordet brukes i to steder på serveren:
 - `httpdocs/strom/includes/config.php` (cage-visible, web-dashboard)
