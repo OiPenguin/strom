@@ -70,6 +70,8 @@ if (!$secret) {
     exit('DEPLOY_SECRET ikke satt');
 }
 
+$github_token = getenv('GITHUB_TOKEN') ?: '';
+
 $signatur  = $_SERVER['HTTP_X_HUB_SIGNATURE_256'] ?? '';
 $kropp     = file_get_contents('php://input');
 $forventet = 'sha256=' . hash_hmac('sha256', $kropp, $secret);
@@ -93,8 +95,12 @@ $skip = ['includes/config.php', '.env'];
 
 logg("Deployer SHA: {$sha}", $logg_fil);
 
+$auth_headers = $github_token
+    ? ['Accept: application/vnd.github+json', 'Authorization: Bearer ' . $github_token]
+    : ['Accept: application/vnd.github+json'];
+
 $tree_url  = "https://api.github.com/repos/{$repo}/git/trees/{$sha}?recursive=1";
-$tree_json = wh_hent($tree_url, ['Accept: application/vnd.github+json']);
+$tree_json = wh_hent($tree_url, $auth_headers);
 
 if ($tree_json === false) {
     logg('FEIL: Kunne ikke hente GitHub-tre', $logg_fil);
@@ -121,7 +127,7 @@ foreach ($tree_data['tree'] as $item) {
     if (!is_dir($parent)) mkdir($parent, 0755, true);
 
     $raw     = "https://raw.githubusercontent.com/{$repo}/{$sha}/{$item['path']}";
-    $innhold = wh_hent($raw);
+    $innhold = wh_hent($raw, $github_token ? ['Authorization: Bearer ' . $github_token] : []);
 
     if ($innhold === false) {
         logg("FEIL nedlasting: {$item['path']}", $logg_fil);
