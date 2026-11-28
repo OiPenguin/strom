@@ -12,8 +12,8 @@ require_once dirname(__DIR__) . '/includes/db.php';
 
 $TIBBER_URL = 'https://api.tibber.com/v1-beta/gql';
 
-function tibber_kall(string $url, string $gql, array $vars, string $token): mixed {
-    $body = json_encode(['query' => $gql, 'variables' => $vars]);
+function tibber_kall(string $url, string $gql, string $token): mixed {
+    $body = json_encode(['query' => $gql]);
     $ctx  = stream_context_create(['http' => [
         'method'  => 'POST',
         'header'  => implode("\r\n", [
@@ -23,28 +23,18 @@ function tibber_kall(string $url, string $gql, array $vars, string $token): mixe
         ]),
         'content' => $body,
         'timeout' => 30,
+        'ignore_errors' => true,
     ]]);
     $svar = @file_get_contents($url, false, $ctx);
     if ($svar === false) return false;
     return json_decode($svar, true);
 }
 
-// Hent hjem-ID automatisk hvis ikke satt i config
-$hjem_id = TIBBER_HJEM_ID ?: null;
-if (!$hjem_id) {
-    $res = tibber_kall($TIBBER_URL, '{ viewer { homes { id } } }', [], TIBBER_TOKEN);
-    $hjem_id = $res['data']['viewer']['homes'][0]['id'] ?? null;
-    if (!$hjem_id) {
-        fwrite(STDERR, "cron_pris: fant ingen Tibber-hjem. Svar: " . json_encode($res) . "\n");
-        exit(1);
-    }
-    echo "cron_pris: auto-hentet hjem-ID: $hjem_id\n";
-}
-
 $sporring = <<<'GQL'
-query($id: ID!) {
+{
   viewer {
-    home(id: $id) {
+    homes {
+      id
       currentSubscription {
         priceInfo {
           today    { total startsAt level }
@@ -56,18 +46,39 @@ query($id: ID!) {
 }
 GQL;
 
-$data = tibber_kall($TIBBER_URL, $sporring, ['id' => $hjem_id], TIBBER_TOKEN);
+$data = tibber_kall($TIBBER_URL, $sporring, TIBBER_TOKEN);
 if ($data === false) {
     fwrite(STDERR, "cron_pris: feil ved kall til Tibber API\n");
     exit(1);
 }
-if (!isset($data['data']['viewer']['home']['currentSubscription']['priceInfo'])) {
-    fwrite(STDERR, "cron_pris: uventet svar fra Tibber: " . substr($svar, 0, 300) . "\n");
+
+if (isset($data['errors'])) {
+    fwrite(STDERR, "cron_pris: GraphQL-feil: " . json_encode($data['errors']) . "\n");
     exit(1);
 }
 
-$pi   = $data['data']['viewer']['home']['currentSubscription']['priceInfo'];
-$alle = array_merge($pi['today'] ?? [], $pi['tomorrow'] ?? []);
+$homes = $data['data']['viewer']['homes'] ?? [];
+if (empty($homes)) {
+    fwrite(STDERR, "cron_pris: ingen hjem funnet. Fullt svar: " . json_encode($data) . "\n");
+    exit(1);
+}
+
+// Bruk det første hjemmet som har prisdata
+$alle = [];
+foreach ($homes as $home) {
+    $pi = $home['currentSubscription']['priceInfo'] ?? null;
+    if (!$pi) continue;
+    $alle = array_merge($pi['today'] ?? [], $pi['tomorrow'] ?? []);
+    if (!empty($alle)) {
+        echo "cron_pris: bruker hjem-ID: " . $home['id'] . "\n";
+        break;
+    }
+}
+
+if (empty($alle)) {
+    fwrite(STDERR, "cron_pris: ingen prisdata funnet i noen hjem. Svar: " . json_encode($data) . "\n");
+    exit(1);
+}
 
 $ins   = $strom_pdo->prepare(
     'INSERT INTO strom_pris (ts, kr, nivaa) VALUES (:ts, :kr, :nivaa)
