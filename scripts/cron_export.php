@@ -1,26 +1,11 @@
 <?php
-// Eksporterer strom-data fra MariaDB til SQLite for web-dashboard.
-// Kjøres av Plesk-cron hvert minutt.
-// Nødvendig fordi CageFS-proxy blokkerer web-PHP fra å nå MariaDB direkte.
-// CLI-only.
+// Leser strom-data fra MariaDB og sender til web-PHP via HTTP POST.
+// web-PHP (api/update_sqlite.php) skriver data til SQLite inne i CageFS.
+// Kjøres av Plesk-cron hvert minutt som CLI-PHP (utenfor CageFS).
 
 if (php_sapi_name() !== 'cli') { http_response_code(403); exit; }
 
 require_once dirname(__DIR__) . '/includes/config.php';
-
-// SQLite-destinasjon: strom/data/ relativt til strom-roten
-$strom_rot = dirname(__DIR__);
-$maal_dir  = defined('STROM_DATA_PATH') ? STROM_DATA_PATH : $strom_rot . '/data';
-
-if (!is_dir($maal_dir)) {
-    if (!mkdir($maal_dir, 0755, true)) {
-        fwrite(STDERR, "cron_export: kan ikke opprette katalog: $maal_dir\n");
-        exit(1);
-    }
-}
-
-$sqlite_sti = $maal_dir . '/strom.sqlite';
-$tmp_sti    = $maal_dir . '/strom.sqlite.tmp';
 
 // Koble til MariaDB
 try {
@@ -40,86 +25,60 @@ try {
     exit(1);
 }
 
-// Skriv til midlertidig fil, rename atomisk til endelig
-if (file_exists($tmp_sti)) unlink($tmp_sti);
+// Datavinduer
+$grense_raa_ms = (time() - 2 * 86400) * 1000;   // 48 timer (ms)
+$grense_minutt = time() - 7 * 86400;
+$grense_time   = time() - 30 * 86400;
+$grense_dogn   = date('Y-m-d', time() - 365 * 86400);
+$grense_pris   = time() - 2 * 86400;
+$grense_temp   = time() - 30 * 86400;
 
-$sq = new PDO('sqlite:' . $tmp_sti, null, null, [
-    PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
-    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+$data = [
+    'strom_raa'    => $pdo->query("SELECT * FROM strom_raa    WHERE ts >= $grense_raa_ms")->fetchAll(),
+    'strom_minutt' => $pdo->query("SELECT * FROM strom_minutt WHERE ts >= $grense_minutt")->fetchAll(),
+    'strom_time'   => $pdo->query("SELECT * FROM strom_time   WHERE ts >= $grense_time")->fetchAll(),
+    'strom_dogn'   => $pdo->query("SELECT * FROM strom_dogn   WHERE dato >= '$grense_dogn'")->fetchAll(),
+    'strom_pris'   => $pdo->query("SELECT * FROM strom_pris   WHERE ts >= $grense_pris")->fetchAll(),
+    'strom_temp'   => $pdo->query("SELECT * FROM strom_temp   WHERE ts >= $grense_temp")->fetchAll(),
+    'strom_status' => $pdo->query("SELECT * FROM strom_status")->fetchAll(),
+];
+unset($pdo);
+
+$kropp = gzencode(json_encode($data), 6);
+$sig   = hash_hmac('sha256', $kropp, STROM_DB_PASS);
+
+$url = defined('STROM_WEB_URL')
+    ? STROM_WEB_URL . '/api/update_sqlite.php'
+    : 'https://lak.kvisle.no/strom/api/update_sqlite.php';
+
+$ch = curl_init($url);
+curl_setopt_array($ch, [
+    CURLOPT_POST           => true,
+    CURLOPT_POSTFIELDS     => $kropp,
+    CURLOPT_RETURNTRANSFER => true,
+    CURLOPT_TIMEOUT        => 30,
+    CURLOPT_HTTPHEADER     => [
+        'Content-Type: application/octet-stream',
+        'X-Export-Sig: ' . $sig,
+    ],
 ]);
-$sq->exec('PRAGMA journal_mode=WAL');
-$sq->exec('PRAGMA synchronous=NORMAL');
+$svar = curl_exec($ch);
+$kode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+$feil = curl_error($ch);
+curl_close($ch);
 
-// ── Skjema ────────────────────────────────────────────────────────────────
-$sq->exec('CREATE TABLE IF NOT EXISTS strom_raa (
-    ts INTEGER PRIMARY KEY, watt INTEGER, kwh_i_dag REAL,
-    i1 REAL, i3 REAL, u1 REAL, u2 REAL, u3 REAL)');
-
-$sq->exec('CREATE TABLE IF NOT EXISTS strom_minutt (
-    ts INTEGER PRIMARY KEY, n INTEGER,
-    watt_snitt INTEGER, watt_min INTEGER, watt_maks INTEGER,
-    i1_snitt REAL, i1_maks REAL, i3_snitt REAL, i3_maks REAL)');
-
-$sq->exec('CREATE TABLE IF NOT EXISTS strom_time (
-    ts INTEGER PRIMARY KEY, kwh REAL,
-    watt_snitt INTEGER, watt_lav INTEGER, watt_topp INTEGER,
-    i1_snitt REAL, i3_snitt REAL, n_min INTEGER, kilde TEXT)');
-
-$sq->exec('CREATE TABLE IF NOT EXISTS strom_dogn (
-    dato TEXT PRIMARY KEY, kwh REAL,
-    grunnlast INTEGER, topp INTEGER, utetemp REAL, kostnad REAL)');
-
-$sq->exec('CREATE TABLE IF NOT EXISTS strom_pris (
-    ts INTEGER PRIMARY KEY, kr REAL, nivaa TEXT)');
-
-$sq->exec('CREATE TABLE IF NOT EXISTS strom_temp (
-    ts INTEGER PRIMARY KEY, temp REAL)');
-
-$sq->exec('CREATE TABLE IF NOT EXISTS strom_status (
-    nokkel TEXT PRIMARY KEY, verdi TEXT, oppdatert TEXT)');
-
-// ── Hjelpefunksjon ────────────────────────────────────────────────────────
-function eksporter(PDO $fra, PDO $til, string $tabell, string $where = ''): int
-{
-    $sql   = "SELECT * FROM {$tabell}" . ($where !== '' ? " WHERE $where" : '');
-    $rader = $fra->query($sql)->fetchAll();
-    if (empty($rader)) return 0;
-    $kolonner = implode(',', array_keys($rader[0]));
-    $params   = implode(',', array_fill(0, count($rader[0]), '?'));
-    $ins = $til->prepare("INSERT OR REPLACE INTO {$tabell} ({$kolonner}) VALUES ({$params})");
-    $til->beginTransaction();
-    foreach ($rader as $rad) {
-        $ins->execute(array_values($rad));
-    }
-    $til->commit();
-    return count($rader);
-}
-
-// ── Eksporter tabeller ────────────────────────────────────────────────────
-$grense_raa_ms = (time() - 14 * 86400) * 1000;
-$grense_minutt = time() - 2 * 86400;
-$grense_time   = time() - 7 * 86400;
-$grense_dogn   = date('Y-m-d', time() - 30 * 86400);
-$grense_pris   = time() - 86400;
-$grense_temp   = time() - 7 * 86400;
-
-$ant_raa    = eksporter($pdo, $sq, 'strom_raa',    "ts >= $grense_raa_ms");
-$ant_minutt = eksporter($pdo, $sq, 'strom_minutt', "ts >= $grense_minutt");
-$ant_time   = eksporter($pdo, $sq, 'strom_time',   "ts >= $grense_time");
-$ant_dogn   = eksporter($pdo, $sq, 'strom_dogn',   "dato >= '$grense_dogn'");
-$ant_pris   = eksporter($pdo, $sq, 'strom_pris',   "ts >= $grense_pris");
-$ant_temp   = eksporter($pdo, $sq, 'strom_temp',   "ts >= $grense_temp");
-eksporter($pdo, $sq, 'strom_status', '');
-
-// Lukk SQLite-tilkobling før rename
-unset($sq);
-
-// Atomisk rename
-if (!rename($tmp_sti, $sqlite_sti)) {
-    fwrite(STDERR, "cron_export: rename feilet: $tmp_sti -> $sqlite_sti\n");
+if ($kode !== 200) {
+    fwrite(STDERR, "cron_export: HTTP $kode fra update_sqlite: $svar $feil\n");
     exit(1);
 }
 
+$res = json_decode($svar, true);
+$ant = $res['antall'] ?? [];
 echo date('H:i:s') . " cron_export OK:"
-    . " raa=$ant_raa minutt=$ant_minutt time=$ant_time"
-    . " dogn=$ant_dogn pris=$ant_pris temp=$ant_temp\n";
+    . " raa=" . ($ant['strom_raa'] ?? '?')
+    . " minutt=" . ($ant['strom_minutt'] ?? '?')
+    . " time=" . ($ant['strom_time'] ?? '?')
+    . " dogn=" . ($ant['strom_dogn'] ?? '?')
+    . " pris=" . ($ant['strom_pris'] ?? '?')
+    . " temp=" . ($ant['strom_temp'] ?? '?')
+    . "\n";
