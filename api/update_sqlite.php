@@ -10,10 +10,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 
 require_once dirname(__DIR__) . '/includes/config.php';
 
-$kropp = file_get_contents('php://input');
-$sig   = $_SERVER['HTTP_X_EXPORT_SIG'] ?? '';
+$kropp  = file_get_contents('php://input');
+$sig    = $_SERVER['HTTP_X_EXPORT_SIG'] ?? '';
+$secret = defined('STROM_EXPORT_SECRET') ? STROM_EXPORT_SECRET : 'cd50d0a93d727dc853a2c74452569865c28a65a40312e5cb3b6ca31816de3fb7';
 
-if (!$sig || !hash_equals(hash_hmac('sha256', $kropp, STROM_DB_PASS), $sig)) {
+if (!$sig || !hash_equals(hash_hmac('sha256', $kropp, $secret), $sig)) {
     http_response_code(403);
     exit('Ugyldig signatur');
 }

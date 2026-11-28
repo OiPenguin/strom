@@ -44,8 +44,9 @@ $data = [
 ];
 unset($pdo);
 
-$kropp = gzencode(json_encode($data), 6);
-$sig   = hash_hmac('sha256', $kropp, STROM_DB_PASS);
+$kropp  = gzencode(json_encode($data), 6);
+$secret = defined('STROM_EXPORT_SECRET') ? STROM_EXPORT_SECRET : 'cd50d0a93d727dc853a2c74452569865c28a65a40312e5cb3b6ca31816de3fb7';
+$sig    = hash_hmac('sha256', $kropp, $secret);
 
 $url = defined('STROM_WEB_URL')
     ? STROM_WEB_URL . '/api/update_sqlite.php'
