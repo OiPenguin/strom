@@ -12,6 +12,35 @@ require_once dirname(__DIR__) . '/includes/db.php';
 
 $TIBBER_URL = 'https://api.tibber.com/v1-beta/gql';
 
+function tibber_kall(string $url, string $gql, array $vars, string $token): mixed {
+    $body = json_encode(['query' => $gql, 'variables' => $vars]);
+    $ctx  = stream_context_create(['http' => [
+        'method'  => 'POST',
+        'header'  => implode("\r\n", [
+            'Authorization: Bearer ' . $token,
+            'Content-Type: application/json',
+            'User-Agent: lak.kvisle.no-strom/1.0',
+        ]),
+        'content' => $body,
+        'timeout' => 30,
+    ]]);
+    $svar = @file_get_contents($url, false, $ctx);
+    if ($svar === false) return false;
+    return json_decode($svar, true);
+}
+
+// Hent hjem-ID automatisk hvis ikke satt i config
+$hjem_id = TIBBER_HJEM_ID ?: null;
+if (!$hjem_id) {
+    $res = tibber_kall($TIBBER_URL, '{ viewer { homes { id } } }', [], TIBBER_TOKEN);
+    $hjem_id = $res['data']['viewer']['homes'][0]['id'] ?? null;
+    if (!$hjem_id) {
+        fwrite(STDERR, "cron_pris: fant ingen Tibber-hjem på kontoen\n");
+        exit(1);
+    }
+    echo "cron_pris: auto-hentet hjem-ID: $hjem_id\n";
+}
+
 $sporring = <<<'GQL'
 query($id: ID!) {
   viewer {
@@ -27,25 +56,11 @@ query($id: ID!) {
 }
 GQL;
 
-$body    = json_encode(['query' => $sporring, 'variables' => ['id' => TIBBER_HJEM_ID]]);
-$kontekst = stream_context_create(['http' => [
-    'method'  => 'POST',
-    'header'  => implode("\r\n", [
-        'Authorization: Bearer ' . TIBBER_TOKEN,
-        'Content-Type: application/json',
-        'User-Agent: lak.kvisle.no-strom/1.0',
-    ]),
-    'content' => $body,
-    'timeout' => 30,
-]]);
-
-$svar = @file_get_contents($TIBBER_URL, false, $kontekst);
-if ($svar === false) {
+$data = tibber_kall($TIBBER_URL, $sporring, ['id' => $hjem_id], TIBBER_TOKEN);
+if ($data === false) {
     fwrite(STDERR, "cron_pris: feil ved kall til Tibber API\n");
     exit(1);
 }
-
-$data = json_decode($svar, true);
 if (!isset($data['data']['viewer']['home']['currentSubscription']['priceInfo'])) {
     fwrite(STDERR, "cron_pris: uventet svar fra Tibber: " . substr($svar, 0, 300) . "\n");
     exit(1);
