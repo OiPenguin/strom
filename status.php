@@ -106,8 +106,9 @@ header{border-bottom:1px solid var(--rule)}
 .header-nav{max-width:var(--max);margin:0 auto;padding:0 24px;border-top:1px solid var(--rule-lt);display:flex;overflow-x:auto}
 .header-nav a{font-size:.8rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-mid);text-decoration:none;padding:9px 16px 8px;border-bottom:2px solid transparent;white-space:nowrap;transition:color .15s,border-color .15s}
 .header-nav a:hover,.header-nav a.aktiv{color:var(--ink);border-color:var(--ink)}
-.header-nav a.portal-link{color:var(--ink-lt)}
 .header-nav a.logout{margin-left:auto;color:var(--ink-lt)}
+.portal-lenke{font-size:.72rem;color:var(--ink-lt);text-decoration:none;display:block;text-align:right;letter-spacing:.02em}
+.portal-lenke:hover{color:var(--ink)}
 main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px}
 .section-head{display:flex;align-items:center;gap:12px;margin-bottom:20px}
 .section-kicker{font-size:.68rem;font-weight:500;letter-spacing:.14em;text-transform:uppercase;color:var(--red);white-space:nowrap}
@@ -149,12 +150,13 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 <header>
   <div class="header-top">
     <a class="masthead" href="/strom/">lak.kvisle.no</a>
+    <a href="/" class="portal-lenke">← Portal</a>
   </div>
   <nav class="header-nav">
     <a href="/strom/">Strøm</a>
     <a href="/strom/vaer.php">Vær</a>
+    <a href="/strom/kurs.php">Sikringer</a>
     <a href="/strom/status.php" class="aktiv">Status</a>
-    <a href="/" class="portal-link">Portal</a>
     <a href="/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
   </nav>
 </header>

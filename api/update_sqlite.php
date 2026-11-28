@@ -71,6 +71,14 @@ $sq->exec('CREATE TABLE IF NOT EXISTS strom_pris (
 $sq->exec('CREATE TABLE IF NOT EXISTS strom_temp (
     ts INTEGER PRIMARY KEY, temp REAL, nedbor REAL, vind_ms REAL)');
 
+$sq->exec('CREATE TABLE IF NOT EXISTS strom_kurs (
+    nr INTEGER PRIMARY KEY, navn TEXT NOT NULL,
+    sikring TEXT NOT NULL DEFAULT \'\', type_vern TEXT NOT NULL DEFAULT \'\',
+    poler INTEGER NOT NULL DEFAULT 2, spenning INTEGER NOT NULL DEFAULT 230,
+    fasemonster TEXT NOT NULL DEFAULT \'ukjent\',
+    merknad TEXT, prioritet INTEGER NOT NULL DEFAULT 3,
+    type_last TEXT NOT NULL DEFAULT \'fast\', test_ikke INTEGER NOT NULL DEFAULT 0)');
+
 $sq->exec('CREATE TABLE IF NOT EXISTS strom_status (
     nokkel TEXT PRIMARY KEY, verdi TEXT, oppdatert TEXT)');
 
@@ -90,7 +98,7 @@ function skriv_tabell(PDO $sq, string $tabell, array $rader): int
 
 $antall = [];
 foreach (['strom_raa', 'strom_minutt', 'strom_time', 'strom_dogn',
-          'strom_pris', 'strom_temp', 'strom_status'] as $t) {
+          'strom_pris', 'strom_temp', 'strom_kurs', 'strom_status'] as $t) {
     $antall[$t] = isset($data[$t]) ? skriv_tabell($sq, $t, $data[$t]) : 0;
 }
 

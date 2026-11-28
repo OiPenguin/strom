@@ -69,8 +69,10 @@ CREATE TABLE IF NOT EXISTS `strom_pris` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `strom_temp` (
-  `ts`   INT UNSIGNED  NOT NULL,
-  `temp` FLOAT         NOT NULL,
+  `ts`      INT UNSIGNED  NOT NULL,
+  `temp`    FLOAT         NOT NULL,
+  `nedbor`  DOUBLE        NULL,
+  `vind_ms` DOUBLE        NULL,
   PRIMARY KEY (`ts`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

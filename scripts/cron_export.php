@@ -40,6 +40,7 @@ $data = [
     'strom_dogn'   => $pdo->query("SELECT * FROM strom_dogn   WHERE dato >= '$grense_dogn'")->fetchAll(),
     'strom_pris'   => $pdo->query("SELECT * FROM strom_pris   WHERE ts >= $grense_pris")->fetchAll(),
     'strom_temp'   => $pdo->query("SELECT * FROM strom_temp   WHERE ts >= $grense_temp")->fetchAll(),
+    'strom_kurs'   => $pdo->query("SELECT * FROM strom_kurs ORDER BY nr")->fetchAll(),
     'strom_status' => $pdo->query("SELECT * FROM strom_status")->fetchAll(),
 ];
 unset($pdo);
@@ -83,4 +84,5 @@ echo date('H:i:s') . " cron_export OK:"
     . " dogn=" . ($ant['strom_dogn'] ?? '?')
     . " pris=" . ($ant['strom_pris'] ?? '?')
     . " temp=" . ($ant['strom_temp'] ?? '?')
+    . " kurs=" . ($ant['strom_kurs'] ?? '?')
     . "\n";

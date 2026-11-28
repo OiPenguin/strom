@@ -34,10 +34,14 @@ if (!isset($data['hourly']['time'], $data['hourly']['temperature_2m'])) {
 }
 
 // Legg til kolonner hvis de ikke finnes (kjøres bare første gang)
-try {
-    $strom_pdo->exec('ALTER TABLE strom_temp ADD COLUMN nedbor REAL');
-    $strom_pdo->exec('ALTER TABLE strom_temp ADD COLUMN vind_ms REAL');
-} catch (PDOException) { /* kolonner finnes allerede */ }
+// Bruker SHOW COLUMNS for å sjekke, unngår stille feil fra try/catch
+foreach (['nedbor' => 'DOUBLE', 'vind_ms' => 'DOUBLE'] as $kol => $type) {
+    $rad = $strom_pdo->query("SHOW COLUMNS FROM strom_temp LIKE '$kol'")->fetch();
+    if (!$rad) {
+        $strom_pdo->exec("ALTER TABLE strom_temp ADD COLUMN $kol $type NULL");
+        echo "cron_temp: la til kolonne $kol i strom_temp\n";
+    }
+}
 
 $tider   = $data['hourly']['time'];
 $temper  = $data['hourly']['temperature_2m'];
