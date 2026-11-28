@@ -26,5 +26,10 @@ try {
     $strom_pdo->exec("SET time_zone = '+00:00'");
 } catch (PDOException $e) {
     http_response_code(500);
-    die('Strom-databasefeil – sjekk includes/config.php.');
+    error_log('Strøm DB-feil: ' . $e->getMessage());
+    if (session_status() !== PHP_SESSION_ACTIVE) { @session_start(); }
+    $detalj = (isset($_SESSION['bruker_rolle']) && $_SESSION['bruker_rolle'] === 'superadmin')
+        ? ' ' . htmlspecialchars($e->getMessage())
+        : '';
+    die('Strom-databasefeil – sjekk includes/config.php.' . $detalj);
 }
