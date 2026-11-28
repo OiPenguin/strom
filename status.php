@@ -20,18 +20,16 @@ $raa_ant   = (int)$raa_rad['ant'];
 $raa_sist  = $raa_rad['sist_ms'] ? (int)($raa_rad['sist_ms'] / 1000) : null;
 
 $dag_start_ts = (int)(new DateTimeImmutable('today', $tz))->getTimestamp();
-$timer_i_dag  = (int)$strom_pdo->prepare(
+$stmt_timer = $strom_pdo->prepare(
     'SELECT COUNT(DISTINCT FLOOR(ts/3600)) FROM strom_minutt WHERE ts >= ?'
-)->execute([$dag_start_ts]) ? $strom_pdo->query(
-    "SELECT COUNT(DISTINCT FLOOR(ts/3600)) FROM strom_minutt WHERE ts >= $dag_start_ts"
-)->fetchColumn() : 0;
+);
+$stmt_timer->execute([$dag_start_ts]);
+$timer_i_dag = (int)$stmt_timer->fetchColumn();
 
 // ── Priser ─────────────────────────────────────────────────────────────────────
-$pris_i_dag_ant = (int)$strom_pdo->prepare(
-    'SELECT COUNT(*) FROM strom_pris WHERE ts >= ?'
-)->execute([$dag_start_ts]) ? $strom_pdo->query(
-    "SELECT COUNT(*) FROM strom_pris WHERE ts >= $dag_start_ts"
-)->fetchColumn() : 0;
+$stmt_pris = $strom_pdo->prepare('SELECT COUNT(*) FROM strom_pris WHERE ts >= ?');
+$stmt_pris->execute([$dag_start_ts]);
+$pris_i_dag_ant = (int)$stmt_pris->fetchColumn();
 
 $imorgen_start = (int)(new DateTimeImmutable('tomorrow', $tz))->getTimestamp();
 $pris_imorgen_ant = (int)$strom_pdo->query(
@@ -72,7 +70,7 @@ function status_klass(bool $ok, bool $warn = false): string {
 $ingest_ok   = $ingest_sek !== null && $ingest_sek < 900;   // ok < 15 min
 $ingest_warn = $ingest_sek !== null && $ingest_sek < 3600;  // warn < 1 t
 
-$cron_sriptsti = '/var/www/vhosts/100791.webspace.stwcp.net/lak.kvisle.no/strom/scripts';
+$cron_scriptsti = '/var/www/vhosts/100791.webspace.stwcp.net/lak.kvisle.no/strom/scripts';
 ?>
 <!DOCTYPE html>
 <html lang="no">
@@ -309,19 +307,19 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
         <tr>
           <td><code>cron_pris.php</code></td>
           <td>Hvert 30. min</td>
-          <td><code><?= htmlspecialchars($cron_sriptsti) ?>/cron_pris.php</code></td>
+          <td><code><?= htmlspecialchars($cron_scriptsti) ?>/cron_pris.php</code></td>
           <td class="<?= $pris_i_dag_ant >= 1 ? 'ok' : 'feil' ?>"><?= $pris_i_dag_ant >= 1 ? 'Kjører' : 'Ikke satt opp' ?></td>
         </tr>
         <tr>
           <td><code>cron_temp.php</code></td>
           <td>Hver time</td>
-          <td><code><?= htmlspecialchars($cron_sriptsti) ?>/cron_temp.php</code></td>
+          <td><code><?= htmlspecialchars($cron_scriptsti) ?>/cron_temp.php</code></td>
           <td class="<?= ($temp_rad && (time() - $temp_rad['ts']) < 7200) ? 'ok' : 'feil' ?>"><?= ($temp_rad && (time() - $temp_rad['ts']) < 7200) ? 'Kjører' : 'Ikke satt opp' ?></td>
         </tr>
         <tr>
           <td><code>cron_sjekk.php</code></td>
           <td>Hvert 5. min</td>
-          <td><code><?= htmlspecialchars($cron_sriptsti) ?>/cron_sjekk.php</code></td>
+          <td><code><?= htmlspecialchars($cron_scriptsti) ?>/cron_sjekk.php</code></td>
           <td class="warn">Kan ikke verifiseres</td>
         </tr>
       </tbody>
