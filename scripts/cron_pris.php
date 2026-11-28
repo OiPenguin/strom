@@ -35,7 +35,7 @@ if (!$hjem_id) {
     $res = tibber_kall($TIBBER_URL, '{ viewer { homes { id } } }', [], TIBBER_TOKEN);
     $hjem_id = $res['data']['viewer']['homes'][0]['id'] ?? null;
     if (!$hjem_id) {
-        fwrite(STDERR, "cron_pris: fant ingen Tibber-hjem på kontoen\n");
+        fwrite(STDERR, "cron_pris: fant ingen Tibber-hjem. Svar: " . json_encode($res) . "\n");
         exit(1);
     }
     echo "cron_pris: auto-hentet hjem-ID: $hjem_id\n";
