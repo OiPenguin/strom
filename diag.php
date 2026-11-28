@@ -54,6 +54,21 @@ if (file_put_contents($test_fil, '1') !== false) {
 }
 echo "\n";
 
+echo "=== VERSJON: api/update_sqlite.php ===\n";
+$us = $rot . '/api/update_sqlite.php';
+if (file_exists($us)) {
+    $linjer = file($us);
+    // Finn linjen med secret
+    foreach ($linjer as $l) {
+        if (strpos($l, 'cd50d0') !== false) { echo "NY VERSJON (hardkodet secret funnet)\n"; break; }
+        if (strpos($l, 'STROM_DB_PASS') !== false && strpos($l, 'hash_hmac') !== false) { echo "GAMMEL VERSJON (bruker STROM_DB_PASS)\n"; break; }
+    }
+    echo "Filstørrelse: " . filesize($us) . " bytes, mtime: " . date('H:i:s', filemtime($us)) . "\n";
+} else {
+    echo "FILEN FINNES IKKE\n";
+}
+echo "\n";
+
 echo "=== deploy.log (siste 10 linjer) ===\n";
 $logg = $rot . '/logs/deploy.log';
 if (file_exists($logg)) {
