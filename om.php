@@ -6,9 +6,22 @@ krev_innlogging();
 $tz  = new DateTimeZone('Europe/Oslo');
 $naa = new DateTimeImmutable('now', $tz);
 
-define('VERSJON', '0.8.0');
+define('VERSJON', '0.9.0');
 
 $versjoner = [
+    [
+        'nr'   => '0.9.0',
+        'dato' => '29.11.2026',
+        'tittel' => 'Analyse og varsling',
+        'nytt' => [
+            'B4 — Temperaturkorrelasjon: scatter-plot forbruk vs. utetemperatur med lineær regresjon og R²',
+            'B5 — Månedlig sammenligning: forbruk og kostnad denne måneden vs. forrige, vist i prognosetekst',
+            'C7 — Sparepotensial-rangering: progressbar-liste over kurser sortert etter kost per mnd',
+            'C8 — Prisbevissthet: stolpediagram morgendagens spotpriser med billigste/dyreste time',
+            'D9 — Effekttrinn-varsling: e-post når du nærmer deg neste kapasitetstrinn (maks 1/dag)',
+            'D10 — Avviksdeteksjon: e-post ved forbruk over 2,5× snitt siste 7 dager (maks 1/time)',
+        ],
+    ],
     [
         'nr'   => '0.8.0',
         'dato' => '29.11.2026',
@@ -98,14 +111,7 @@ $versjoner = [
     ],
 ];
 
-$planlagt = [
-    ['tittel' => 'B4 — Temperaturkorrelasjon', 'beskrivelse' => 'Forbruk vs. utetemperatur — identifiserer oppvarmingskostnader per grad'],
-    ['tittel' => 'C7 — Sparepotensial-rangering', 'beskrivelse' => 'Rangert liste over hvilke kurser som gir mest å slå av, basert på kursmålinger'],
-    ['tittel' => 'D9 — Effekttrinn-varsling', 'beskrivelse' => 'E-post/varsel når du nærmer deg neste kapasitetstrinn'],
-    ['tittel' => 'B5 — Månedlig sammenligning', 'beskrivelse' => 'Forbruk og kostnad denne måneden vs. forrige måned / samme måned i fjor'],
-    ['tittel' => 'C8 — Prisbevissthet', 'beskrivelse' => 'Optimal timing for energikrevende apparater basert på morgendagens spotpriser'],
-    ['tittel' => 'D10 — Avviksdeteksjon', 'beskrivelse' => 'Varsel ved uvanlig høyt nattlig forbruk eller systematiske avvik fra baseline'],
-];
+$planlagt = [];
 ?>
 <!DOCTYPE html>
 <html lang="no">
@@ -305,7 +311,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
           <ul>
             <li>Temperatur, nedbør og vind fra Open-Meteo</li>
             <li>Oppdateres hver time</li>
-            <li>Korreleres med forbruksdata (kommende: B4)</li>
+            <li>Korrelasjon med forbruk: scatter-plot med trend og R²</li>
           </ul>
         </div>
       </div>
@@ -341,6 +347,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
     </div>
   </div>
 
+  <?php if (!empty($planlagt)): ?>
   <!-- ── Planlagte funksjoner ─────────────────────────────────── -->
   <div class="seksjon">
     <div class="section-head">
@@ -358,6 +365,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <?php endforeach; ?>
     </ul>
   </div>
+  <?php endif; ?>
 
   <!-- ── Versjonslogg ─────────────────────────────────────────── -->
   <div class="seksjon">

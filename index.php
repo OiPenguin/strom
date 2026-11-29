@@ -838,7 +838,7 @@ new Chart(document.getElementById('chartImorgen'), {
       borderRadius: 2 }]
   },
   options: { ...opts, scales: { ...opts.scales,
-    x: { ...opts.scales.x, ticks: { font:{size:9}, callback: v => v+':00' } },
+    x: { ...opts.scales.x, ticks: { font:{size:9}, callback: function(v){ return this.getLabelForValue(v)+':00'; } } },
     y: { ...opts.scales.y, ticks: { font:{size:9}, callback: v => v+' ø' } } } }
 });
 <?php endif; ?>

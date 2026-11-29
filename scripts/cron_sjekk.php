@@ -86,12 +86,13 @@ if (defined('KAPASITETSLEDD_TRINN')) {
     }
 }
 
-// D10: Avviksdeteksjon – varsle ved uvanlig høyt forbruk (>2× snitt siste 7 dager)
-$siste_watt = $strom_pdo->query(
-    'SELECT watt_snitt FROM strom_minutt ORDER BY ts DESC LIMIT 1'
-)->fetchColumn();
-if ($siste_watt !== false) {
-    $siste_watt = (int)$siste_watt;
+// D10: Avviksdeteksjon – varsle ved uvanlig høyt forbruk (>2,5× snitt siste 7 dager)
+$siste_minutt = $strom_pdo->query(
+    'SELECT ts, watt_snitt FROM strom_minutt ORDER BY ts DESC LIMIT 1'
+)->fetch();
+// Kun kjør D10 hvis data er ferskt (< 10 min) – ellers er det et pipeline-gap, ikke avvik
+if ($siste_minutt && (time() - (int)$siste_minutt['ts']) < 600) {
+    $siste_watt = (int)$siste_minutt['watt_snitt'];
     $uke_start = time() - 7 * 86400;
     $snitt_stmt = $strom_pdo->prepare('SELECT AVG(watt_snitt) FROM strom_minutt WHERE ts >= ?');
     $snitt_stmt->execute([$uke_start]);
@@ -149,52 +150,3 @@ $strom_pdo->prepare(
 )->execute();
 
 echo date('H:i:s') . " cron_sjekk: VARSEL sendt – gap på {$minutter} min\n";
-
-    $maned_start_ts = mktime(0, 0, 0, (int)date('n'), 1);
-    $stmt_topp = $strom_pdo->prepare('SELECT ts, kwh FROM strom_time WHERE ts >= ?');
-    $stmt_topp->execute([$maned_start_ts]);
-    $topp_per_dag_d9 = [];
-    foreach ($stmt_topp->fetchAll() as $t) {
-        $d = date('Y-m-d', (int)$t['ts']);
-        $kwh = (float)$t['kwh'] / 1000;
-        if (!isset($topp_per_dag_d9[$d]) || $kwh > $topp_per_dag_d9[$d]) $topp_per_dag_d9[$d] = $kwh;
-    }
-    arsort($topp_per_dag_d9);
-    $topp3_d9 = array_slice($topp_per_dag_d9, 0, 3, true);
-    if (count($topp3_d9) >= 3) {
-        $kap_kw = array_sum($topp3_d9) / 3;
-        $trinn_liste = KAPASITETSLEDD_TRINN;
-        foreach ($trinn_liste as $i => $trinn) {
-            if ($kap_kw < $trinn['til_kw']) {
-                $kw_til = $trinn['til_kw'] - $kap_kw;
-                $terskel = max(0.3, ($trinn['til_kw'] - $trinn['fra_kw']) * 0.10);
-                $neste_t = $trinn_liste[$i + 1] ?? null;
-                if ($neste_t && $kw_til <= $terskel) {
-                    $varslet_trinn = $strom_pdo->query(
-                        "SELECT verdi FROM strom_status WHERE nokkel = 'sist_varslet_trinn'"
-                    )->fetchColumn();
-                    if (!$varslet_trinn || date('Y-m-d', strtotime($varslet_trinn)) !== date('Y-m-d')) {
-                        $emne_t  = sprintf('Strøm: %.2f kW fra neste effekttrinn (%d–%d kW)',
-                                       $kw_til, (int)$trinn['fra_kw'], (int)$trinn['til_kw']);
-                        $tekst_t = sprintf(
-                            "Kapasitetsledd %s:\nGjeldende snitt (3 topp-dager): %.2f kW\n"
-                            . "Neste trinn ved: %d kW (avstand: %.2f kW)\n"
-                            . "Neste trinn koster %d kr/mnd (+%d kr)\n\n"
-                            . "Unngå nye toppbelastninger de neste dagene!\n",
-                            date('F Y'), $kap_kw,
-                            (int)$trinn['til_kw'], $kw_til,
-                            (int)$neste_t['kr'], (int)($neste_t['kr'] - $trinn['kr'])
-                        );
-                        send_varsling($emne_t, $tekst_t);
-                        $strom_pdo->prepare(
-                            "INSERT INTO strom_status (nokkel, verdi) VALUES ('sist_varslet_trinn', NOW())
-                             ON DUPLICATE KEY UPDATE verdi=NOW()"
-                        )->execute();
-                        echo date('H:i:s') . " cron_sjekk: TRINN-VARSEL – {$kw_til} kW til neste trinn\n";
-                    }
-                }
-                break;
-            }
-        }
-    }
-}
