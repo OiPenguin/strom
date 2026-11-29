@@ -60,6 +60,12 @@ switch ($action) {
     case 'test_avbryt':
         echo json_encode(test_avbryt($ksq, (int)($inn['test_id'] ?? 0)));
         break;
+    case 'kurs_merk_av':
+        echo json_encode(kurs_merk_av($ksq, (int)($inn['id'] ?? 0), $inn['grunn'] ?? 'annet'));
+        break;
+    case 'kurs_merk_paa':
+        echo json_encode(kurs_merk_paa($ksq, (int)($inn['id'] ?? 0)));
+        break;
     default:
         http_response_code(400);
         echo json_encode(['feil' => 'Ukjent action']);
@@ -91,6 +97,12 @@ function ksq_init(): PDO
         aktiv    INTEGER NOT NULL DEFAULT 1,
         sortord  INTEGER NOT NULL DEFAULT 99
     )');
+
+    // Legg til status-kolonner om de mangler (migrering av eksisterende DB)
+    $cols = array_column($db->query('PRAGMA table_info(kurs)')->fetchAll(), 'name');
+    if (!in_array('status',   $cols)) $db->exec("ALTER TABLE kurs ADD COLUMN status TEXT NOT NULL DEFAULT 'på'");
+    if (!in_array('av_grunn', $cols)) $db->exec('ALTER TABLE kurs ADD COLUMN av_grunn TEXT');
+    if (!in_array('av_siden', $cols)) $db->exec('ALTER TABLE kurs ADD COLUMN av_siden INTEGER');
 
     $db->exec('CREATE TABLE IF NOT EXISTS kurstest (
         id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -337,6 +349,27 @@ function test_avbryt(PDO $ksq, int $test_id): array
 function test_slett(PDO $ksq, int $test_id): array
 {
     $ksq->prepare('UPDATE kurstest SET ignorert=1 WHERE id=?')->execute([$test_id]);
+    return ['ok' => true];
+}
+
+function kurs_merk_av(PDO $ksq, int $id, string $grunn): array
+{
+    if (!$id) return ['feil' => 'ID mangler'];
+    $gyldige = ['feil', 'sparing', 'arbeid', 'annet'];
+    if (!in_array($grunn, $gyldige)) $grunn = 'annet';
+    // Avbryt eventuel aktiv test for denne kursen
+    $ksq->prepare("UPDATE kurstest SET ignorert=1 WHERE kurs_id=? AND ts_paa IS NULL AND ignorert=0")
+        ->execute([$id]);
+    $ksq->prepare("UPDATE kurs SET status='av', av_grunn=?, av_siden=? WHERE id=?")
+        ->execute([$grunn, time(), $id]);
+    return ['ok' => true];
+}
+
+function kurs_merk_paa(PDO $ksq, int $id): array
+{
+    if (!$id) return ['feil' => 'ID mangler'];
+    $ksq->prepare("UPDATE kurs SET status='på', av_grunn=NULL, av_siden=NULL WHERE id=?")
+        ->execute([$id]);
     return ['ok' => true];
 }
 

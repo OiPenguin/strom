@@ -177,6 +177,32 @@ main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px
 .hist-tab tr:last-child td{border-bottom:none}
 .historik-lenke{font-size:.72rem;color:var(--accent);cursor:pointer;text-decoration:underline;padding:0;background:none;border:none;font-family:var(--sans)}
 
+/* Kursstatus */
+.status-dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:middle;flex-shrink:0}
+.status-paa{background:var(--green)}
+.status-feil{background:var(--red)}
+.status-sparing{background:var(--amber)}
+.status-arbeid,.status-annet{background:#9ca3af}
+.av-badge{font-size:.72rem;font-weight:500;padding:1px 6px;border-radius:2px;margin-left:4px;vertical-align:middle}
+.av-feil{background:#fde8e8;color:var(--red)}
+.av-sparing{background:#fef3c7;color:#92400e}
+.av-arbeid,.av-annet{background:#f3f4f6;color:#6b7280}
+.av-siden{font-size:.72rem;color:var(--ink-lt);display:block;margin-top:2px}
+
+/* Merk av-panel */
+.merkav-rad{display:none;background:#fafaf8}
+.merkav-rad.synlig{display:table-row}
+.merkav-celle{padding:8px 12px 12px !important}
+.merkav-innhold{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:.82rem}
+.merkav-label{color:var(--ink-lt);flex-shrink:0}
+.btn-grunn{padding:5px 12px;font-size:.78rem;border:1px solid;cursor:pointer;font-family:var(--sans);border-radius:2px;background:#fff}
+.btn-grunn-feil{border-color:#fca5a5;color:var(--red)}
+.btn-grunn-feil:hover{background:#fde8e8}
+.btn-grunn-sparing{border-color:#fcd34d;color:#92400e}
+.btn-grunn-sparing:hover{background:#fef3c7}
+.btn-grunn-arbeid,.btn-grunn-annet{border-color:#d1d5db;color:#6b7280}
+.btn-grunn-arbeid:hover,.btn-grunn-annet:hover{background:#f3f4f6}
+
 .ingen-data{font-family:var(--serif);font-style:italic;color:var(--ink-lt);padding:30px 0}
 .veil-boks{font-size:.82rem;color:var(--ink-lt);border-top:1px solid var(--rule-lt);padding-top:16px;line-height:1.9;margin-top:8px}
 footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
@@ -205,9 +231,9 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   </div>
   <nav class="header-nav">
     <a href="/strom/">Strøm</a>
-    <a href="/strom/vaer.php">Vær</a>
     <a href="/strom/kurs.php" class="aktiv">Sikringer</a>
     <a href="/strom/status.php">Status</a>
+    <a href="/strom/vaer.php">Vær</a>
     <a href="/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
   </nav>
 </header>
@@ -385,6 +411,18 @@ function faseBadge(fase) {
   if (fase == 3) return '<span class="kurs-fase-badge fase-3">L3</span>';
   return '<span class="kurs-fase-badge fase-uk">—</span>';
 }
+function statusDot(k) {
+  if (k.status !== 'av') return '<span class="status-dot status-paa"></span>';
+  return '<span class="status-dot status-' + (k.av_grunn || 'annet') + '"></span>';
+}
+function avBadge(k) {
+  if (k.status !== 'av') return '';
+  const etiketter = {feil:'Feil',sparing:'Sparing',arbeid:'Arbeid',annet:'Annet'};
+  const cls = k.av_grunn || 'annet';
+  const siden = k.av_siden ? ' siden ' + fmtDato(k.av_siden) : '';
+  return '<span class="av-badge av-' + cls + '">' + (etiketter[cls]||'Av') + '</span>'
+       + (siden ? '<span class="av-siden">' + siden + '</span>' : '');
+}
 function kvalitetFarge(k) {
   if (k === 'god')     return 'res-god';
   if (k === 'usikker') return 'res-usikker';
@@ -478,12 +516,19 @@ function byggTabell(kurser, aktivId) {
     const harHistorie = k.siste_tester && k.siste_tester.length > 0;
     const testerTekst = k.siste_tester ? k.siste_tester.length + (k.siste_tester.length === 1 ? ' test' : ' tester') : '0 tester';
 
+    const erAv = k.status === 'av';
     const tr = document.createElement('tr');
     tr.id = 'rad-' + k.id;
+    tr.style.opacity = erAv ? '0.75' : '1';
     tr.innerHTML = `
       <td>
-        <span class="kurs-navn">${k.navn}</span>
-        ${k.merknad ? '<span class="kurs-merknad">' + k.merknad + '</span>' : ''}
+        <div style="display:flex;align-items:flex-start;gap:0">
+          ${statusDot(k)}
+          <div>
+            <span class="kurs-navn">${k.navn}</span>${avBadge(k)}
+            ${k.merknad ? '<span class="kurs-merknad">' + k.merknad + '</span>' : ''}
+          </div>
+        </div>
       </td>
       <td class="skjul-mobil">${faseBadge(k.fase)}</td>
       <td class="skjul-mobil"><span class="sikring-badge">${k.sikring || '—'}</span></td>
@@ -492,12 +537,15 @@ function byggTabell(kurser, aktivId) {
         <span class="test-teller">${testerTekst}</span>
         ${harHistorie ? '<br><button class="historik-lenke" onclick="toggleHistorie(' + k.id + ')">vis</button>' : ''}
       </td>
-      <td>
-        <button class="btn btn-liten btn-start" id="btn-start-${k.id}"
-          onclick="startTest(${k.id}, '${k.navn.replace(/'/g, "\\'")}')"
-          ${aktivId ? 'disabled' : ''}>
-          Start test
-        </button>
+      <td style="white-space:nowrap">
+        ${erAv
+          ? `<button class="btn btn-liten btn-prim" onclick="merkPaa(${k.id})">Slå på igjen</button>`
+          : `<button class="btn btn-liten btn-start" id="btn-start-${k.id}"
+               onclick="startTest(${k.id}, '${k.navn.replace(/'/g, "\\'")}')"
+               ${aktivId ? 'disabled' : ''}>Start test</button>
+             <button class="btn btn-liten btn-farlig" style="margin-left:4px"
+               onclick="toggleMerkAv(${k.id})">Merk av</button>`
+        }
       </td>`;
     tbody.appendChild(tr);
 
@@ -507,6 +555,24 @@ function byggTabell(kurser, aktivId) {
     resTr.className = 'resultat-rad';
     resTr.innerHTML = '<td class="resultat-celle" colspan="6"><div class="resultat-innhold" id="res-innhold-' + k.id + '"></div></td>';
     tbody.appendChild(resTr);
+
+    // Merk av-panel (skjult, bare for kurser som er på)
+    if (!erAv) {
+      const merkTr = document.createElement('tr');
+      merkTr.id = 'merkav-rad-' + k.id;
+      merkTr.className = 'merkav-rad';
+      merkTr.innerHTML = `<td class="merkav-celle" colspan="6">
+        <div class="merkav-innhold">
+          <span class="merkav-label">Årsak til utkobling:</span>
+          <button class="btn-grunn btn-grunn-feil"    onclick="bekreftAv(${k.id},'feil')">Feil/defekt</button>
+          <button class="btn-grunn btn-grunn-sparing" onclick="bekreftAv(${k.id},'sparing')">Strømsparing</button>
+          <button class="btn-grunn btn-grunn-arbeid"  onclick="bekreftAv(${k.id},'arbeid')">El-arbeid</button>
+          <button class="btn-grunn btn-grunn-annet"   onclick="bekreftAv(${k.id},'annet')">Annet</button>
+          <button class="btn btn-liten btn-farlig" onclick="toggleMerkAv(${k.id})">Avbryt</button>
+        </div>
+      </td>`;
+      tbody.appendChild(merkTr);
+    }
 
     // Historieaksjon (skjult)
     const histTr = document.createElement('tr');
@@ -535,6 +601,21 @@ function byggHistorie(tester) {
 function toggleHistorie(kursId) {
   const rad = document.getElementById('hist-rad-' + kursId);
   rad.style.display = rad.style.display === 'none' ? 'table-row' : 'none';
+}
+function toggleMerkAv(kursId) {
+  const rad = document.getElementById('merkav-rad-' + kursId);
+  if (!rad) return;
+  rad.classList.toggle('synlig');
+}
+async function bekreftAv(kursId, grunn) {
+  const res = await apiPost({action: 'kurs_merk_av', id: kursId, grunn});
+  if (res.feil) { alert('Feil: ' + res.feil); return; }
+  await lastStatus();
+}
+async function merkPaa(kursId) {
+  const res = await apiPost({action: 'kurs_merk_paa', id: kursId});
+  if (res.feil) { alert('Feil: ' + res.feil); return; }
+  await lastStatus();
 }
 
 // ── Last status ───────────────────────────────────────────────

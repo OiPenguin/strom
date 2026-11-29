@@ -97,9 +97,9 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   </div>
   <nav class="header-nav">
     <a href="/strom/">Strøm</a>
-    <a href="/strom/vaer.php" class="aktiv">Vær</a>
     <a href="/strom/kurs.php">Sikringer</a>
     <a href="/strom/status.php">Status</a>
+    <a href="/strom/vaer.php" class="aktiv">Vær</a>
     <a href="/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
   </nav>
 </header>
