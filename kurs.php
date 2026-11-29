@@ -6,9 +6,9 @@ krev_innlogging();
 $tz  = new DateTimeZone('Europe/Oslo');
 $naa = new DateTimeImmutable('now', $tz);
 
-// Siste råmåling (ts er i millisekunder)
+// Siste råmåling
 $siste = $strom_pdo->query(
-    'SELECT ts, watt, i1, i3, u1, u2, u3 FROM strom_raa ORDER BY ts DESC LIMIT 1'
+    'SELECT ts, watt, i1, i3, u1, u3 FROM strom_raa ORDER BY ts DESC LIMIT 1'
 )->fetch();
 
 $ts_sek   = $siste ? (int)($siste['ts'] / 1000) : null;
@@ -21,10 +21,9 @@ $u1    = $siste && $siste['u1'] !== null  ? (float)$siste['u1']  : 230.0;
 $u3    = $siste && $siste['u3'] !== null  ? (float)$siste['u3']  : 230.0;
 $watt  = $siste ? (int)$siste['watt'] : null;
 
-// Maks ampere per fase (fra config eller standard 25 A)
 $maks_a = defined('FUSE_AMP_PER_FASE') ? FUSE_AMP_PER_FASE : 25;
 
-// Siste 60 minutter fra strom_minutt (for testgraf)
+// Siste 60 minutter fra strom_minutt
 $fra60 = time() - 3600;
 $stmt  = $strom_pdo->prepare(
     'SELECT ts, watt_snitt FROM strom_minutt WHERE ts >= ? ORDER BY ts'
@@ -39,46 +38,11 @@ foreach ($minutt_rader as $r) {
     $graf_watt[]   = (int)$r['watt_snitt'];
 }
 
-// Kurskonfig: les fra strom_kurs i SQLite om data finnes, ellers PHP-config
-$kurs_fra_db = false;
-try {
-    $kurs_rader = $strom_pdo->query(
-        'SELECT nr, navn, sikring, fasemonster, merknad, test_ikke FROM strom_kurs ORDER BY nr'
-    )->fetchAll();
-    if (!empty($kurs_rader)) {
-        $kurs_fra_db = true;
-        $kurser = array_map(fn($r) => [
-            'navn'  => $r['navn'],
-            'fase'  => match($r['fasemonster']) {
-                'I1'     => 1,
-                'I3'     => 3,
-                'I1+I3'  => 0,
-                default  => 0,
-            },
-            'A'     => (int)preg_replace('/\D/', '', $r['sikring']) ?: 16,
-            'info'  => $r['merknad'] ?? '',
-            'aktiv' => !$r['test_ikke'],
-            'sikring_tekst' => $r['sikring'],
-        ], $kurs_rader);
-    } else {
-        $kurser = require __DIR__ . '/includes/kurs_config.php';
-    }
-} catch (\Throwable) {
-    $kurser = require __DIR__ . '/includes/kurs_config.php';
-}
-
-$etter_fase = [1 => [], 2 => [], 3 => [], 0 => []]; // 0 = trefase/ukjent
-foreach ($kurser as $k) {
-    if (!($k['aktiv'] ?? true)) continue;
-    $f = $k['fase'] ?? 0;
-    $etter_fase[$f][] = $k;
-}
-
 function fase_farge(float $a, float $maks): string {
     $pst = $a / $maks;
     if ($pst >= 0.80) return '#b5262e';
-    if ($pst >= 0.60) return '#7a4f00';
-    return '#2a6b3a';
+    if ($pst >= 0.60) return '#d97706';
+    return '#16a34a';
 }
 
 function alder_kort(?int $sek): string {
@@ -94,7 +58,6 @@ function alder_kort(?int $sek): string {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
-<meta http-equiv="refresh" content="15">
 <title>Sikringer – lak.kvisle.no</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
@@ -129,10 +92,10 @@ main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px
 .section-head{display:flex;align-items:center;gap:12px;margin-bottom:20px}
 .section-kicker{font-size:.82rem;font-weight:500;letter-spacing:.10em;text-transform:uppercase;color:var(--accent);white-space:nowrap}
 .section-rule{flex:1;height:1px;background:var(--rule)}
-.seksjon{margin-bottom:40px}
+.seksjon{margin-bottom:48px}
 
 /* Fase-blokker */
-.fase-rad{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-bottom:40px}
+.fase-rad{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule);margin-bottom:16px}
 .fase-boks{background:var(--bg);padding:20px 20px 16px}
 .fase-label{font-size:.72rem;font-weight:500;letter-spacing:.10em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:10px}
 .fase-ampere{font-family:var(--serif);font-size:2rem;font-weight:700;line-height:1;letter-spacing:-.02em}
@@ -143,32 +106,91 @@ main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px
 .fase-na{color:var(--ink-lt);font-size:.85rem;padding-top:8px}
 
 /* Totalt */
-.totalt-boks{border:1px solid var(--rule);padding:16px 20px;margin-bottom:30px;display:flex;align-items:center;gap:24px}
-.totalt-watt{font-family:var(--serif);font-size:2rem;font-weight:700}
+.totalt-boks{border:1px solid var(--rule);padding:14px 20px;margin-bottom:30px;display:flex;align-items:center;gap:24px}
+.totalt-watt{font-family:var(--serif);font-size:1.8rem;font-weight:700}
 .totalt-meta{font-size:.78rem;color:var(--ink-lt);line-height:1.8}
 .puls{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--green);margin-right:5px;vertical-align:middle}
 .puls.gammel{background:#ccc}
 
-/* Kurstabell */
-.kurs-seksjon{margin-bottom:28px}
-.kurs-fase-tittel{font-size:.72rem;font-weight:500;letter-spacing:.10em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:8px;padding-bottom:4px;border-bottom:1px solid var(--rule)}
-.kurs-tab{width:100%;border-collapse:collapse;font-size:.85rem}
-.kurs-tab td{padding:9px 12px;border-bottom:1px solid var(--rule-lt);vertical-align:top}
-.kurs-tab tr:last-child td{border:none}
-.kurs-tab td:nth-child(2){color:var(--ink-lt);font-size:.78rem;white-space:nowrap}
-.kurs-tab td:nth-child(3){text-align:right;font-size:.78rem;color:var(--ink-lt);white-space:nowrap}
-.kurs-info{font-size:.75rem;color:var(--ink-lt);display:block;margin-top:2px}
-.sikring{font-weight:500;font-family:monospace;font-size:.8rem}
-
 /* Graf */
-.chart-boks{border:1px solid var(--rule);padding:20px 20px 16px;margin-bottom:36px}
+.chart-boks{border:1px solid var(--rule);padding:20px 20px 16px;margin-bottom:40px}
 .chart-tittel{font-size:.78rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:16px}
-.chart-wrap{position:relative;height:160px}
+.chart-wrap{position:relative;height:140px}
+
+/* Aktiv test-banner */
+.aktiv-test-banner{background:#f0f7f0;border:1px solid var(--green);padding:16px 20px;margin-bottom:24px;display:none}
+.aktiv-test-banner.synlig{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.aktiv-test-info{flex:1;min-width:0}
+.aktiv-test-navn{font-weight:600;font-size:.95rem;margin-bottom:4px}
+.aktiv-test-meta{font-size:.82rem;color:var(--ink-lt);line-height:1.6}
+.aktiv-test-watt{font-family:var(--serif);font-size:1.6rem;font-weight:700;color:var(--green);min-width:90px;text-align:right}
+.aktiv-test-knapper{display:flex;gap:8px;flex-shrink:0}
+
+/* Knapper */
+.btn{display:inline-block;padding:8px 16px;font-size:.82rem;font-weight:500;border:1px solid;cursor:pointer;font-family:var(--sans);letter-spacing:.02em;transition:background .12s,color .12s;text-align:center;white-space:nowrap}
+.btn-prim{background:var(--green);border-color:var(--green);color:#fff}
+.btn-prim:hover{background:#15803d;border-color:#15803d}
+.btn-prim:disabled{background:#9ca3af;border-color:#9ca3af;cursor:default}
+.btn-farlig{background:#fff;border-color:#9ca3af;color:var(--ink-lt)}
+.btn-farlig:hover{border-color:var(--red);color:var(--red)}
+.btn-liten{padding:5px 10px;font-size:.75rem}
+.btn-start{background:#f0f7f0;border-color:var(--green);color:var(--green)}
+.btn-start:hover{background:var(--green);color:#fff}
+.btn-start:disabled{background:#f5f5f5;border-color:#ccc;color:#9ca3af;cursor:default}
+
+/* Kurstabell */
+.kurs-tab{width:100%;border-collapse:collapse;font-size:.85rem}
+.kurs-tab thead th{font-size:.72rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);padding:0 12px 8px;text-align:left;border-bottom:1px solid var(--rule)}
+.kurs-tab thead th:last-child{text-align:right}
+.kurs-tab tbody tr{border-bottom:1px solid var(--rule-lt)}
+.kurs-tab tbody tr:last-child{border-bottom:none}
+.kurs-tab tbody tr:hover{background:#fafaf8}
+.kurs-tab td{padding:11px 12px;vertical-align:middle}
+.kurs-tab td:last-child{text-align:right}
+.kurs-navn{font-weight:500}
+.kurs-merknad{font-size:.75rem;color:var(--ink-lt);display:block;margin-top:2px;font-weight:400}
+.kurs-fase-badge{display:inline-block;font-size:.7rem;font-weight:600;padding:1px 6px;border-radius:2px;letter-spacing:.04em;font-family:monospace}
+.fase-1{background:#e8f4e8;color:#15803d}
+.fase-3{background:#e8eef8;color:#1d4ed8}
+.fase-uk{background:#f3f4f6;color:#6b7280}
+.sikring-badge{font-size:.75rem;font-family:monospace;font-weight:500;color:var(--ink-mid)}
+.estimat-god{color:var(--green);font-weight:600}
+.estimat-usikker{color:var(--amber);font-weight:500}
+.estimat-tom{color:var(--rule);font-style:italic;font-size:.78rem}
+.estimat-std{font-size:.72rem;color:var(--ink-lt);font-weight:400}
+.test-teller{font-size:.72rem;color:var(--ink-lt)}
+
+/* Resultatrad */
+.resultat-rad{display:none;background:#f9f9f7}
+.resultat-rad.synlig{display:table-row}
+.resultat-celle{padding:0 12px 12px !important;vertical-align:top}
+.resultat-innhold{background:#fff;border:1px solid var(--rule-lt);padding:12px 16px;font-size:.82rem;line-height:1.7}
+.res-tall{font-family:var(--serif);font-size:1.1rem;font-weight:700}
+.res-god{color:var(--green)}
+.res-usikker{color:var(--amber)}
+.res-feilet{color:var(--red)}
+
+/* Historietabell */
+.hist-tab{width:100%;border-collapse:collapse;font-size:.78rem;margin-top:8px}
+.hist-tab td{padding:4px 8px;border-bottom:1px solid var(--rule-lt);color:var(--ink-lt)}
+.hist-tab td:first-child{color:var(--ink)}
+.hist-tab tr:last-child td{border-bottom:none}
+.historik-lenke{font-size:.72rem;color:var(--accent);cursor:pointer;text-decoration:underline;padding:0;background:none;border:none;font-family:var(--sans)}
 
 .ingen-data{font-family:var(--serif);font-style:italic;color:var(--ink-lt);padding:30px 0}
+.veil-boks{font-size:.82rem;color:var(--ink-lt);border-top:1px solid var(--rule-lt);padding-top:16px;line-height:1.9;margin-top:8px}
 footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 .footer-inner{max-width:var(--max);margin:0 auto;display:flex;justify-content:space-between;font-size:.72rem;color:var(--ink-lt);font-weight:300}
-@media(max-width:600px){main{padding:20px 16px 60px}.fase-ampere{font-size:1.5rem}}
+
+/* Timer-animasjon */
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.4}}
+.timer-blinking{animation:blink 1s ease-in-out infinite}
+
+@media(max-width:680px){
+  .fase-rad{grid-template-columns:1fr}
+  .kurs-tab thead th.skjul-mobil,.kurs-tab td.skjul-mobil{display:none}
+  .aktiv-test-banner.synlig{flex-direction:column;align-items:flex-start}
+}
 </style>
 </head>
 <body>
@@ -191,112 +213,125 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 </header>
 <main>
 
-  <!-- ── Totalt nå ─────────────────────────────────────────────────── -->
-  <div class="section-head">
-    <span class="section-kicker">Sikringer</span>
-    <div class="section-rule"></div>
-    <?php if ($ts_sek): ?>
-    <span style="font-size:.72rem;color:var(--ink-lt)">
-      <span class="puls <?= $fersk ? '' : 'gammel' ?>"></span><?= alder_kort($alder) ?>
-    </span>
-    <?php endif; ?>
-  </div>
-
-  <?php if (!$siste): ?>
-  <div class="ingen-data">Ingen måledata ennå – sett opp cron_export.php</div>
-  <?php else: ?>
-
-  <div class="totalt-boks">
-    <div>
-      <div style="font-size:.72rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:6px">Totalt nå</div>
-      <div class="totalt-watt"><?= number_format($watt, 0, ',', '&nbsp;') ?><span style="font-size:.9rem;font-weight:400;color:var(--ink-mid);margin-left:4px;font-family:var(--sans)">W</span></div>
-    </div>
-    <div class="totalt-meta">
-      Sist oppdatert: <?= $ts_sek ? (new DateTimeImmutable('@'.$ts_sek))->setTimezone($tz)->format('H:i:s') : '—' ?><br>
-      Fasemåling: L1 og L3 fra AMS-grensesnitt · L2 ikke tilgjengelig<br>
-      Maks per fase: <?= $maks_a ?> A · Oppdateres hvert 15 sek
-    </div>
-  </div>
-
   <!-- ── Fasemåling ────────────────────────────────────────────────── -->
-  <div class="fase-rad">
-    <?php
-    $faser = [
-        1 => ['label' => 'Fase 1 (L1)', 'i' => $i1, 'u' => $u1],
-        2 => ['label' => 'Fase 2 (L2)', 'i' => null, 'u' => null],
-        3 => ['label' => 'Fase 3 (L3)', 'i' => $i3, 'u' => $u3],
-    ];
-    foreach ($faser as $fasedata):
-        $a   = $fasedata['i'];
-        $u   = $fasedata['u'] ?? 230;
-        $pst = $a !== null ? min(100, round($a / $maks_a * 100)) : 0;
-        $farge = $a !== null ? fase_farge($a, $maks_a) : '#ccc';
-    ?>
-    <div class="fase-boks">
-      <div class="fase-label"><?= $fasedata['label'] ?></div>
-      <?php if ($a !== null): ?>
-      <div class="fase-ampere" style="color:<?= $farge ?>"><?= number_format($a, 1, ',', '') ?><span class="fase-enhet">A</span></div>
-      <div class="fase-watt">≈ <?= number_format(round($a * $u), 0, ',', '&nbsp;') ?> W · <?= $pst ?>% av <?= $maks_a ?> A</div>
-      <div class="fase-bar-wrap"><div class="fase-bar" style="width:<?= $pst ?>%;background:<?= $farge ?>"></div></div>
-      <?php else: ?>
-      <div class="fase-na">Ikke tilgjengelig<br><span style="font-size:.72rem">fra AMS-grensesnitt</span></div>
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Fasemåling</span>
+      <div class="section-rule"></div>
+      <?php if ($ts_sek): ?>
+      <span style="font-size:.72rem;color:var(--ink-lt)">
+        <span class="puls <?= $fersk ? '' : 'gammel' ?>"></span>
+        <span id="alder-tekst"><?= alder_kort($alder) ?></span>
+      </span>
       <?php endif; ?>
     </div>
-    <?php endforeach; ?>
+
+    <?php if (!$siste): ?>
+    <div class="ingen-data">Ingen måledata ennå</div>
+    <?php else: ?>
+
+    <div class="fase-rad">
+      <?php
+      $faser = [
+          1 => ['label' => 'Fase 1 (L1)', 'i' => $i1, 'u' => $u1],
+          2 => ['label' => 'Fase 2 (L2)', 'i' => null, 'u' => null],
+          3 => ['label' => 'Fase 3 (L3)', 'i' => $i3, 'u' => $u3],
+      ];
+      foreach ($faser as $fasedata):
+          $a   = $fasedata['i'];
+          $u   = $fasedata['u'] ?? 230;
+          $pst = $a !== null ? min(100, round($a / $maks_a * 100)) : 0;
+          $farge = $a !== null ? fase_farge($a, $maks_a) : '#ccc';
+      ?>
+      <div class="fase-boks">
+        <div class="fase-label"><?= $fasedata['label'] ?></div>
+        <?php if ($a !== null): ?>
+        <div class="fase-ampere" style="color:<?= $farge ?>"><?= number_format($a, 1, ',', '') ?><span class="fase-enhet">A</span></div>
+        <div class="fase-watt">≈ <?= number_format(round($a * $u), 0, ',', '&nbsp;') ?> W · <?= $pst ?>% av <?= $maks_a ?> A</div>
+        <div class="fase-bar-wrap"><div class="fase-bar" style="width:<?= $pst ?>%;background:<?= $farge ?>"></div></div>
+        <?php else: ?>
+        <div class="fase-na">Ikke tilgjengelig<br><span style="font-size:.72rem">fra AMS-grensesnitt</span></div>
+        <?php endif; ?>
+      </div>
+      <?php endforeach; ?>
+    </div>
+
+    <div class="totalt-boks">
+      <div>
+        <div style="font-size:.72rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:4px">Totalt</div>
+        <div class="totalt-watt" id="totalt-watt"><?= number_format($watt, 0, ',', '&nbsp;') ?><span style="font-size:.85rem;font-weight:400;color:var(--ink-mid);margin-left:4px;font-family:var(--sans)">W</span></div>
+      </div>
+      <div class="totalt-meta">
+        L2 ikke tilgjengelig fra AMS-grensesnitt · Maks per fase: <?= $maks_a ?> A<br>
+        L1: <span id="live-i1"><?= $i1 !== null ? number_format($i1, 1, ',', '') . ' A' : '—' ?></span>
+        &nbsp;·&nbsp;
+        L3: <span id="live-i3"><?= $i3 !== null ? number_format($i3, 1, ',', '') . ' A' : '—' ?></span>
+      </div>
+    </div>
+
+    <?php endif; // $siste ?>
   </div>
 
   <!-- ── Graf siste time ───────────────────────────────────────────── -->
   <?php if (!empty($graf_watt)): ?>
   <div class="chart-boks">
-    <div class="chart-tittel">Effekt siste time (W) — nyttig under kursmåling</div>
+    <div class="chart-tittel">Effekt siste time (W)</div>
     <div class="chart-wrap"><canvas id="chartKurs"></canvas></div>
   </div>
   <?php endif; ?>
 
-  <?php endif; // $siste ?>
-
-  <!-- ── Kursoversikt ──────────────────────────────────────────────── -->
+  <!-- ── Kursmåling ───────────────────────────────────────────────── -->
   <div class="seksjon">
     <div class="section-head">
-      <span class="section-kicker">Kursregister</span>
+      <span class="section-kicker">Kursmåling</span>
       <div class="section-rule"></div>
-      <span style="font-size:.72rem;color:var(--ink-lt)"><?= $kurs_fra_db ? 'Fra strom_kurs (MariaDB → SQLite)' : 'Fra kurs_config.php – oppdater via Claude Code' ?></span>
+      <span style="font-size:.72rem;color:var(--ink-lt)">Slå av en kurs, registrer, slå på igjen</span>
     </div>
 
-    <?php
-    $fase_navn = [1 => 'Fase 1 (L1)', 2 => 'Fase 2 (L2)', 3 => 'Fase 3 (L3)', 0 => 'Trefase / ukjent fase'];
-    foreach ([1, 2, 3, 0] as $f):
-        if (empty($etter_fase[$f])) continue;
-    ?>
-    <div class="kurs-seksjon">
-      <div class="kurs-fase-tittel"><?= $fase_navn[$f] ?></div>
-      <table class="kurs-tab">
-        <tbody>
-        <?php foreach ($etter_fase[$f] as $k): ?>
+    <!-- Aktiv test-banner -->
+    <div class="aktiv-test-banner" id="aktiv-banner">
+      <div class="aktiv-test-info">
+        <div class="aktiv-test-navn" id="aktiv-navn">—</div>
+        <div class="aktiv-test-meta">
+          Sikringen ble slått av <span id="aktiv-tid">—</span> ·
+          Varighet: <span id="aktiv-timer" class="timer-blinking">0:00</span> ·
+          Minimum 90 sek
+        </div>
+      </div>
+      <div class="aktiv-test-watt" id="aktiv-watt">— W</div>
+      <div class="aktiv-test-knapper">
+        <button class="btn btn-prim" id="btn-stopp" onclick="stoppTest()">Slå på igjen / stopp</button>
+        <button class="btn btn-farlig" id="btn-avbryt" onclick="avbrytTest()">Avbryt</button>
+      </div>
+    </div>
+
+    <!-- Kurstabell -->
+    <div id="kurs-laster" style="color:var(--ink-lt);font-size:.85rem;padding:20px 0">Laster kurser…</div>
+    <table class="kurs-tab" id="kurs-tab" style="display:none">
+      <thead>
         <tr>
-          <td>
-            <?= htmlspecialchars($k['navn']) ?>
-            <?php if (!empty($k['info'])): ?><span class="kurs-info"><?= htmlspecialchars($k['info']) ?></span><?php endif; ?>
-          </td>
-          <td><?php if ($f > 0): ?>L<?= $f ?><?php else: ?>3∅<?php endif; ?></td>
-          <td><span class="sikring"><?= htmlspecialchars($k['sikring_tekst'] ?? 'B'.(int)$k['A']) ?></span></td>
+          <th style="width:40%">Kurs</th>
+          <th class="skjul-mobil" style="width:8%">Fase</th>
+          <th class="skjul-mobil" style="width:8%">Sikring</th>
+          <th style="width:22%">Estimat</th>
+          <th style="width:8%" class="skjul-mobil">Tester</th>
+          <th style="width:14%"></th>
         </tr>
-        <?php endforeach; ?>
-        </tbody>
-      </table>
-    </div>
-    <?php endforeach; ?>
-  </div>
+      </thead>
+      <tbody id="kurs-tbody">
+      </tbody>
+    </table>
 
-  <div style="font-size:.78rem;color:var(--ink-lt);border-top:1px solid var(--rule-lt);padding-top:16px;line-height:1.7">
-    <strong>Slik tester du en kurs:</strong>
-    Slå av sikringen eller koble fra lasten. Observer hvilken fase (L1 eller L3) som faller i strøm –
-    og med hvor mye. Differansen i ampere gir deg kursens belastning.
-    Effekten er ca. ampere × 230 V. Grafen over viser de siste 60 minuttene minutt for minutt.
+    <div class="veil-boks" id="veil-boks" style="display:none">
+      <strong>Slik gjør du det:</strong>
+      Klikk «Start test» for en kurs → gå til sikringsskapet og slå av sikringen (eller koble fra lasten) →
+      vent minst 90 sekunder → klikk «Slå på igjen / stopp» → skru sikringen tilbake på.
+      Gjenta for bedre nøyaktighet. Estimatet blir mer presist for hver test.
+    </div>
   </div>
 
 </main>
-<footer><div class="footer-inner"><span>lak.kvisle.no / sikringer</span><span>Oppdateres hvert 15 sek</span></div></footer>
+<footer><div class="footer-inner"><span>lak.kvisle.no / sikringer</span><span id="live-tid">—</span></div></footer>
 
 <?php if (!empty($graf_watt)): ?>
 <script>
@@ -306,7 +341,7 @@ new Chart(document.getElementById('chartKurs'), {
     labels: <?= json_encode($graf_labels) ?>,
     datasets: [{
       data: <?= json_encode($graf_watt) ?>,
-      borderColor: '#111111', backgroundColor: 'rgba(17,17,17,.05)',
+      borderColor: '#1a2e1a', backgroundColor: 'rgba(26,46,26,.07)',
       borderWidth: 1.5, pointRadius: 0, fill: true, spanGaps: false
     }]
   },
@@ -322,5 +357,275 @@ new Chart(document.getElementById('chartKurs'), {
 });
 </script>
 <?php endif; ?>
+
+<script>
+const API = '/strom/api/kurstest.php';
+let aktivTestId   = null;
+let aktivStartTs  = null;
+let aktivKursId   = null;
+let liveInterval  = null;
+let statusInterval = null;
+let timerInterval = null;
+
+// ── Hjelpere ──────────────────────────────────────────────────
+function fmtW(w) {
+  if (w === null || w === undefined) return '—';
+  return new Intl.NumberFormat('no').format(w) + ' W';
+}
+function fmtTid(ts) {
+  if (!ts) return '—';
+  return new Date(ts * 1000).toLocaleTimeString('no-NO', {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+}
+function fmtDato(ts) {
+  if (!ts) return '—';
+  return new Date(ts * 1000).toLocaleString('no-NO', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+}
+function faseBadge(fase) {
+  if (fase == 1) return '<span class="kurs-fase-badge fase-1">L1</span>';
+  if (fase == 3) return '<span class="kurs-fase-badge fase-3">L3</span>';
+  return '<span class="kurs-fase-badge fase-uk">—</span>';
+}
+function kvalitetFarge(k) {
+  if (k === 'god')     return 'res-god';
+  if (k === 'usikker') return 'res-usikker';
+  return 'res-feilet';
+}
+async function apiGet(action) {
+  const r = await fetch(API + '?action=' + action);
+  return r.json();
+}
+async function apiPost(data) {
+  const r = await fetch(API, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data)});
+  return r.json();
+}
+
+// ── Live-oppdatering (5 sek) ──────────────────────────────────
+async function oppdaterLive() {
+  try {
+    const d = await apiGet('live');
+    if (d.watt !== null) {
+      document.getElementById('totalt-watt').innerHTML =
+        new Intl.NumberFormat('no').format(d.watt) + '<span style="font-size:.85rem;font-weight:400;color:var(--ink-mid);margin-left:4px;font-family:var(--sans)">W</span>';
+    }
+    if (d.i1 !== null) document.getElementById('live-i1').textContent = d.i1.toFixed(1).replace('.',',') + ' A';
+    if (d.i3 !== null) document.getElementById('live-i3').textContent = d.i3.toFixed(1).replace('.',',') + ' A';
+    if (aktivTestId) {
+      const w = d.watt !== null ? new Intl.NumberFormat('no').format(d.watt) + ' W' : '— W';
+      document.getElementById('aktiv-watt').textContent = w;
+    }
+    const naa = new Date();
+    document.getElementById('live-tid').textContent = 'Sist oppdatert ' + naa.toLocaleTimeString('no-NO');
+  } catch(e) {}
+}
+
+// ── Timer ─────────────────────────────────────────────────────
+function startTimer() {
+  clearInterval(timerInterval);
+  timerInterval = setInterval(() => {
+    if (!aktivStartTs) return;
+    const sek = Math.floor(Date.now()/1000 - aktivStartTs);
+    const m = Math.floor(sek / 60);
+    const s = sek % 60;
+    const el = document.getElementById('aktiv-timer');
+    el.textContent = m + ':' + String(s).padStart(2,'0');
+    const btnStopp = document.getElementById('btn-stopp');
+    if (sek >= 90) {
+      el.classList.remove('timer-blinking');
+      btnStopp.disabled = false;
+    } else {
+      el.classList.add('timer-blinking');
+      btnStopp.disabled = true;
+    }
+  }, 1000);
+}
+
+// ── Vis/skjul aktiv test-banner ───────────────────────────────
+function visBanner(test) {
+  const banner = document.getElementById('aktiv-banner');
+  if (!test) {
+    banner.classList.remove('synlig');
+    aktivTestId = null;
+    aktivStartTs = null;
+    clearInterval(timerInterval);
+    return;
+  }
+  aktivTestId  = test.id;
+  aktivStartTs = test.ts_av;
+  aktivKursId  = test.kurs_id;
+  document.getElementById('aktiv-navn').textContent  = test.navn + ' (' + (test.sikring || '') + ')';
+  document.getElementById('aktiv-tid').textContent   = fmtTid(test.ts_av);
+  document.getElementById('aktiv-watt').textContent  = '— W';
+  banner.classList.add('synlig');
+  startTimer();
+}
+
+// ── Bygg kurstabell ───────────────────────────────────────────
+function byggTabell(kurser, aktivId) {
+  const tbody = document.getElementById('kurs-tbody');
+  tbody.innerHTML = '';
+  for (const k of kurser) {
+    const erAktiv = (aktivId && k.id == aktivKursId);
+    const est = k.estimat;
+    let estimatHtml;
+    if (est && est.estimat_w) {
+      const klasse = est.n_god > 0 ? 'estimat-god' : 'estimat-usikker';
+      const std = est.std_w ? ' <span class="estimat-std">±' + est.std_w + '</span>' : '';
+      estimatHtml = '<span class="' + klasse + '">' + fmtW(est.estimat_w) + '</span>' + std;
+    } else {
+      estimatHtml = '<span class="estimat-tom">ikke målt</span>';
+    }
+
+    const harHistorie = k.siste_tester && k.siste_tester.length > 0;
+    const testerTekst = k.siste_tester ? k.siste_tester.length + (k.siste_tester.length === 1 ? ' test' : ' tester') : '0 tester';
+
+    const tr = document.createElement('tr');
+    tr.id = 'rad-' + k.id;
+    tr.innerHTML = `
+      <td>
+        <span class="kurs-navn">${k.navn}</span>
+        ${k.merknad ? '<span class="kurs-merknad">' + k.merknad + '</span>' : ''}
+      </td>
+      <td class="skjul-mobil">${faseBadge(k.fase)}</td>
+      <td class="skjul-mobil"><span class="sikring-badge">${k.sikring || '—'}</span></td>
+      <td>${estimatHtml}</td>
+      <td class="skjul-mobil">
+        <span class="test-teller">${testerTekst}</span>
+        ${harHistorie ? '<br><button class="historik-lenke" onclick="toggleHistorie(' + k.id + ')">vis</button>' : ''}
+      </td>
+      <td>
+        <button class="btn btn-liten btn-start" id="btn-start-${k.id}"
+          onclick="startTest(${k.id}, '${k.navn.replace(/'/g, "\\'")}')"
+          ${aktivId ? 'disabled' : ''}>
+          Start test
+        </button>
+      </td>`;
+    tbody.appendChild(tr);
+
+    // Resultatrad (skjult) for feedback
+    const resTr = document.createElement('tr');
+    resTr.id = 'res-rad-' + k.id;
+    resTr.className = 'resultat-rad';
+    resTr.innerHTML = '<td class="resultat-celle" colspan="6"><div class="resultat-innhold" id="res-innhold-' + k.id + '"></div></td>';
+    tbody.appendChild(resTr);
+
+    // Historieaksjon (skjult)
+    const histTr = document.createElement('tr');
+    histTr.id = 'hist-rad-' + k.id;
+    histTr.style.display = 'none';
+    histTr.innerHTML = '<td class="resultat-celle" colspan="6">' + byggHistorie(k.siste_tester) + '</td>';
+    tbody.appendChild(histTr);
+  }
+}
+
+function byggHistorie(tester) {
+  if (!tester || !tester.length) return '<em style="font-size:.78rem;color:var(--ink-lt)">Ingen tester ennå</em>';
+  let html = '<table class="hist-tab"><tr><td><strong>Tidspunkt</strong></td><td><strong>Estimat</strong></td><td><strong>Kvalitet</strong></td></tr>';
+  for (const t of tester) {
+    if (t.ignorert) continue;
+    const klass = kvalitetFarge(t.kvalitet);
+    html += `<tr>
+      <td>${fmtDato(t.ts_av)}</td>
+      <td>${t.estimat_w ? fmtW(t.estimat_w) : '—'}</td>
+      <td class="${klass}">${t.kvalitet || '—'}</td>
+    </tr>`;
+  }
+  return html + '</table>';
+}
+
+function toggleHistorie(kursId) {
+  const rad = document.getElementById('hist-rad-' + kursId);
+  rad.style.display = rad.style.display === 'none' ? 'table-row' : 'none';
+}
+
+// ── Last status ───────────────────────────────────────────────
+async function lastStatus() {
+  try {
+    const d = await apiGet('status');
+    document.getElementById('kurs-laster').style.display = 'none';
+    document.getElementById('kurs-tab').style.display    = 'table';
+    document.getElementById('veil-boks').style.display   = 'block';
+    visBanner(d.aktiv_test);
+    byggTabell(d.kurser, d.aktiv_test ? d.aktiv_test.id : null);
+  } catch(e) {
+    document.getElementById('kurs-laster').textContent = 'Feil ved lasting av kurser.';
+  }
+}
+
+// ── Start test ────────────────────────────────────────────────
+async function startTest(kursId, kursNavn) {
+  if (aktivTestId) {
+    if (!confirm('Det pågår allerede en test. Avbryt den og start ny?')) return;
+  }
+  const res = await apiPost({action:'test_start', kurs_id: kursId});
+  if (res.feil) { alert('Feil: ' + res.feil); return; }
+  await lastStatus();
+}
+
+// ── Stopp test ────────────────────────────────────────────────
+async function stoppTest() {
+  if (!aktivTestId) return;
+  document.getElementById('btn-stopp').disabled = true;
+  document.getElementById('btn-stopp').textContent = 'Analyserer…';
+  const res = await apiPost({action:'test_stopp', test_id: aktivTestId});
+  if (res.feil) {
+    alert(res.feil);
+    document.getElementById('btn-stopp').disabled = false;
+    document.getElementById('btn-stopp').textContent = 'Slå på igjen / stopp';
+    return;
+  }
+  const kursId = aktivKursId;
+  await lastStatus();
+  if (res.ok) visResultat(kursId, res);
+}
+
+// ── Avbryt test ───────────────────────────────────────────────
+async function avbrytTest() {
+  if (!aktivTestId) return;
+  if (!confirm('Avbryt testen uten å lagre resultater?')) return;
+  await apiPost({action:'test_avbryt', test_id: aktivTestId});
+  await lastStatus();
+}
+
+// ── Vis resultat ──────────────────────────────────────────────
+function visResultat(kursId, res) {
+  const rad = document.getElementById('res-rad-' + kursId);
+  if (!rad) return;
+  rad.classList.add('synlig');
+
+  const klass = kvalitetFarge(res.kvalitet);
+  let html = '<div style="display:flex;gap:24px;flex-wrap:wrap;align-items:flex-start">';
+
+  html += '<div>';
+  html += '<div style="font-size:.72rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:4px">Denne testen</div>';
+  html += '<div class="res-tall ' + klass + '">' + (res.estimat_w ? fmtW(res.estimat_w) : '—') + '</div>';
+  if (res.fall_w)     html += '<div style="font-size:.78rem;color:var(--ink-lt)">Fall: ' + fmtW(res.fall_w) + '</div>';
+  if (res.stigning_w) html += '<div style="font-size:.78rem;color:var(--ink-lt)">Stigning: ' + fmtW(res.stigning_w) + '</div>';
+  html += '<div style="font-size:.78rem;color:var(--ink-lt)">Kvalitet: <span class="' + klass + '">' + (res.kvalitet || '—') + '</span></div>';
+  html += '</div>';
+
+  if (res.akkumulert && res.akkumulert.estimat_w) {
+    const akk = res.akkumulert;
+    html += '<div>';
+    html += '<div style="font-size:.72rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:4px">Akkumulert (' + akk.n_tester + ' tester)</div>';
+    html += '<div class="res-tall ' + (akk.n_god > 0 ? 'res-god' : 'res-usikker') + '">' + fmtW(akk.estimat_w) + '</div>';
+    if (akk.std_w) html += '<div style="font-size:.78rem;color:var(--ink-lt)">Spredning: ±' + fmtW(akk.std_w) + '</div>';
+    html += '</div>';
+  }
+
+  html += '</div>';
+  if (res.kvalitet === 'feilet') {
+    html += '<div style="margin-top:8px;font-size:.78rem;color:var(--red)">Ikke nok måledata. Prøv igjen – kursen må ha vært av i minst 3–4 minutter, og data fra strom_minutt må være tilgjengelig.</div>';
+  }
+
+  document.getElementById('res-innhold-' + kursId).innerHTML = html;
+  setTimeout(() => rad.classList.remove('synlig'), 30000);
+}
+
+// ── Polling ───────────────────────────────────────────────────
+liveInterval = setInterval(oppdaterLive, 5000);
+
+// ── Init ──────────────────────────────────────────────────────
+lastStatus();
+</script>
 </body>
 </html>

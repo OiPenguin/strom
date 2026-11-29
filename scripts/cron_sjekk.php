@@ -10,11 +10,19 @@ if (php_sapi_name() !== 'cli') {
 }
 
 require_once dirname(__DIR__) . '/includes/db.php';
-require_once dirname(dirname(__DIR__)) . '/_auth/funksjoner.php';
-require_once dirname(dirname(__DIR__)) . '/_auth/epost.php';
 
 define('GRENSE_SEK',   15 * 60); // varsle etter 15 min uten data
 define('ROLIG_SEK',    60 * 60); // ikke varsle mer enn én gang per time
+
+if (!defined('STROM_VARSLING_EPOST')) {
+    define('STROM_VARSLING_EPOST', 'lars@kvisle.no');
+}
+
+function send_varsling(string $emne, string $tekst): void {
+    $headers = 'From: lak.kvisle.no <noreply@kvisle.no>' . "\r\n"
+             . 'Content-Type: text/plain; charset=UTF-8' . "\r\n";
+    mail(STROM_VARSLING_EPOST, $emne, $tekst, $headers);
+}
 
 // Hent siste ingest-tidspunkt
 $rad = $strom_pdo->query("SELECT verdi FROM strom_status WHERE nokkel = 'siste_ingest_tid'")->fetch();
@@ -48,7 +56,7 @@ $tekst  = "Siste ingest fra e12b: {$siste_tid}\n"
         . "Sjekk systemd-tjenesten på e12b:\n"
         . "  journalctl --user -u strom-avsender -n 50\n";
 
-send_epost(STROM_VARSLING_EPOST, $emne, $tekst);
+send_varsling($emne, $tekst);
 
 $strom_pdo->prepare(
     "INSERT INTO strom_status (nokkel, verdi) VALUES ('sist_varslet_gap', NOW())
