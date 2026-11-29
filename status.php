@@ -81,6 +81,11 @@ $sist_varslet_rad = $strom_pdo->query(
     "SELECT verdi FROM strom_status WHERE nokkel = 'sist_varslet_gap'"
 )->fetchColumn();
 $sjekk_varslet_sek = $sist_varslet_rad ? (int)(time() - strtotime($sist_varslet_rad)) : null;
+
+$sist_sjekk_rad = $strom_pdo->query(
+    "SELECT verdi FROM strom_status WHERE nokkel = 'sist_sjekk_kjort'"
+)->fetchColumn();
+$sjekk_kjort_sek = $sist_sjekk_rad ? (int)(time() - strtotime($sist_sjekk_rad)) : null;
 ?>
 <!DOCTYPE html>
 <html lang="no">
@@ -351,12 +356,14 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
           <td>Hvert 5. min</td>
           <td><code><?= htmlspecialchars($cron_scriptsti) ?>/cron_sjekk.php</code></td>
           <td class="<?php
-            if ($ingest_ok) echo 'ok';
+            if ($sjekk_kjort_sek !== null && $sjekk_kjort_sek < 600) echo 'ok';
             elseif ($sjekk_varslet_sek !== null && $sjekk_varslet_sek < 7200) echo 'warn';
+            elseif ($sjekk_kjort_sek !== null) echo 'ok';
             else echo 'warn';
           ?>"><?php
-            if ($ingest_ok) echo 'Kjører';
+            if ($sjekk_kjort_sek !== null && $sjekk_kjort_sek < 600) echo 'Kjører';
             elseif ($sjekk_varslet_sek !== null) echo 'Varslet (' . alder_tekst($sjekk_varslet_sek) . ')';
+            elseif ($sjekk_kjort_sek !== null) echo 'Kjørte (' . alder_tekst($sjekk_kjort_sek) . ')';
             else echo 'Ukjent';
           ?></td>
         </tr>

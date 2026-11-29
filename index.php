@@ -796,7 +796,7 @@ new Chart(document.getElementById('chart24t'), {
     labels: <?=json_encode($timer_labels)?>,
     datasets: [{ data: <?=json_encode($timer_kwh)?>, backgroundColor: '#1a2e1a', borderRadius: 2 }]
   },
-  options: opts
+  options: JSON.parse(JSON.stringify(opts))
 });
 <?php endif; ?>
 <?php if (!empty($dogn_kwh)): ?>

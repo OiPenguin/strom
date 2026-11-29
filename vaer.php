@@ -52,7 +52,7 @@ foreach ($korr_stmt->fetchAll() as $r) {
 $r_kvadrat = null;
 $reg_linje = [];
 $korr_stigning = null;
-if (count($korr_points) >= 5) {
+if (count($korr_points) >= 3) {
     $n = count($korr_points);
     $sx = $sy = $sxy = $sx2 = 0;
     foreach ($korr_points as $p) { $sx += $p['x']; $sy += $p['y']; $sxy += $p['x']*$p['y']; $sx2 += $p['x']**2; }
@@ -192,7 +192,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   </div>
   <?php endif; ?>
 
-  <?php if (count($korr_points) >= 5): ?>
+  <?php if (count($korr_points) >= 3): ?>
   <div class="chart-boks">
     <div class="chart-tittel">
       Forbruk vs. temperatur (daglig kWh)
@@ -259,7 +259,7 @@ new Chart(document.getElementById('chartNedbor'), {
          ticks: { font: { size: 10 }, callback: v => v + ' mm' } } } }
 });
 <?php endif; ?>
-<?php if (count($korr_points) >= 5): ?>
+<?php if (count($korr_points) >= 3): ?>
 new Chart(document.getElementById('chartKorr'), {
   type: 'scatter',
   data: {

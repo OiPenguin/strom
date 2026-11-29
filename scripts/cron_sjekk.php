@@ -19,6 +19,12 @@ if (!defined('STROM_VARSLING_EPOST')) {
     exit(1);
 }
 
+// Logg at cron_sjekk kjørte (vises i status-siden via cron_export → SQLite)
+$strom_pdo->prepare(
+    "INSERT INTO strom_status (nokkel, verdi) VALUES ('sist_sjekk_kjort', NOW())
+     ON DUPLICATE KEY UPDATE verdi=NOW()"
+)->execute();
+
 function send_varsling(string $emne, string $tekst): void {
     $headers = 'From: lak.kvisle.no <noreply@kvisle.no>' . "\r\n"
              . 'Content-Type: text/plain; charset=UTF-8' . "\r\n";
