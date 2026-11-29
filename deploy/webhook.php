@@ -93,6 +93,11 @@ $sha  = $data['after'] ?? 'main';
 $repo = 'OiPenguin/strom';
 $skip = ['includes/config.php', '.env'];
 
+// Valgfri sekundær sti for CLI-scripts (real disk, utenfor CageFS).
+// Sett CLI_ROT i .env til full disk-sti, f.eks.:
+//   CLI_ROT=/var/www/vhosts/100791.webspace.stwcp.net/lak.kvisle.no/strom
+$cli_rot = getenv('CLI_ROT') ?: '';
+
 logg("Deployer SHA: {$sha}", $logg_fil);
 
 $auth_headers = $github_token
@@ -117,6 +122,11 @@ if (!isset($tree_data['tree'])) {
 
 $ok_ant   = 0;
 $feil_ant = 0;
+$cli_ok   = 0;
+$cli_feil = 0;
+
+// CLI-prefixer som også skal skrives til real disk-sti (utenfor CageFS)
+$cli_prefixer = ['scripts/', 'e12b/', 'includes/db.php', 'includes/config.example.php', 'includes/kurs_config.php', '_setup/'];
 
 foreach ($tree_data['tree'] as $item) {
     if ($item['type'] !== 'blob') continue;
@@ -141,9 +151,35 @@ foreach ($tree_data['tree'] as $item) {
         logg("FEIL skriving: {$item['path']}", $logg_fil);
         $feil_ant++;
     }
+
+    // Skriv også til CLI-sti om satt og filen er et CLI-script
+    if ($cli_rot) {
+        $er_cli = false;
+        foreach ($cli_prefixer as $prefix) {
+            if (str_starts_with($item['path'], $prefix) || $item['path'] === $prefix) {
+                $er_cli = true;
+                break;
+            }
+        }
+        if ($er_cli) {
+            $cli_full   = $cli_rot . '/' . $item['path'];
+            $cli_parent = dirname($cli_full);
+            if (!is_dir($cli_parent)) mkdir($cli_parent, 0755, true);
+            if (file_put_contents($cli_full, $innhold) !== false) {
+                $cli_ok++;
+            } else {
+                logg("FEIL CLI-skriving: {$item['path']}", $logg_fil);
+                $cli_feil++;
+            }
+        }
+    }
 }
 
-logg("Deploy ferdig: {$ok_ant} filer OK, {$feil_ant} feil", $logg_fil);
+$cli_melding = $cli_rot
+    ? " · CLI: {$cli_ok} OK, {$cli_feil} feil"
+    : ' · CLI_ROT ikke satt';
+
+logg("Deploy ferdig: {$ok_ant} filer OK, {$feil_ant} feil{$cli_melding}", $logg_fil);
 
 http_response_code(200);
-echo "Deploy OK: {$ok_ant} filer oppdatert, {$feil_ant} feil";
+echo "Deploy OK: {$ok_ant} filer · {$feil_ant} feil{$cli_melding}";

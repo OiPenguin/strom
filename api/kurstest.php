@@ -107,7 +107,7 @@ function ksq_init(): PDO
         kvalitet      TEXT NOT NULL DEFAULT "usikker",
         kommentar     TEXT,
         ignorert      INTEGER NOT NULL DEFAULT 0,
-        ts_reg        INTEGER NOT NULL DEFAULT (strftime("%s","now"))
+        ts_reg        INTEGER NOT NULL DEFAULT 0
     )');
 
     // Frø fra kurs_config.php om tabellen er tom
@@ -298,8 +298,8 @@ function test_start(PDO $ksq, PDO $strom_pdo, int $kurs_id): array
         ->execute();
 
     $ts_av = time();
-    $ksq->prepare('INSERT INTO kurstest (kurs_id, ts_av) VALUES (?,?)')
-        ->execute([$kurs_id, $ts_av]);
+    $ksq->prepare('INSERT INTO kurstest (kurs_id, ts_av, ts_reg) VALUES (?,?,?)')
+        ->execute([$kurs_id, $ts_av, $ts_av]);
 
     $test_id = (int)$ksq->lastInsertId();
     $live    = live_data($strom_pdo);

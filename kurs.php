@@ -403,7 +403,7 @@ async function apiPost(data) {
 async function oppdaterLive() {
   try {
     const d = await apiGet('live');
-    if (d.watt !== null) {
+    if (d.watt != null && !isNaN(d.watt)) {
       document.getElementById('totalt-watt').innerHTML =
         new Intl.NumberFormat('no').format(d.watt) + '<span style="font-size:.85rem;font-weight:400;color:var(--ink-mid);margin-left:4px;font-family:var(--sans)">W</span>';
     }
