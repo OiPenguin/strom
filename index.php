@@ -83,6 +83,106 @@ if ($watt_naa !== null) {
     if ($watt_naa > 5000)       $watt_klasse = 'w-hoy';
     elseif ($watt_naa > 2000)   $watt_klasse = 'w-mid';
 }
+
+// ── A1 + A3: Månedskostnad og effekttrinn ──────────────────────────────────
+$maned_start = (int)(new DateTimeImmutable('first day of this month 00:00:00', $tz))->getTimestamp();
+$dager_i_maned = (int)$naa->format('t');
+$dager_gatt    = (int)$naa->format('j');
+
+$timer_maned = $strom_pdo->query(
+    "SELECT t.ts, t.kwh, p.kr
+     FROM strom_time t
+     LEFT JOIN strom_pris p ON p.ts = t.ts
+     WHERE t.ts >= {$maned_start}
+     ORDER BY t.ts"
+)->fetchAll();
+
+$energi_kr   = 0.0;
+$stotte_kr   = 0.0;
+$maned_kwh   = 0.0;
+$topp_per_dag = [];
+
+foreach ($timer_maned as $t) {
+    $kwh  = (float)$t['kwh'] / 1000;
+    $maned_kwh += $kwh;
+    $dato = (new DateTimeImmutable('@' . (int)$t['ts']))->setTimezone($tz)->format('Y-m-d');
+    if (!isset($topp_per_dag[$dato]) || $kwh > $topp_per_dag[$dato]) {
+        $topp_per_dag[$dato] = $kwh;
+    }
+    if ($t['kr'] !== null) {
+        $pris   = (float)$t['kr'];
+        $stotte = max(0.0, ($pris - $stotte_terskel) * 0.90);
+        $stotte_kr  += $kwh * $stotte;
+        $energi_kr  += $kwh * ($pris - $stotte);
+    }
+}
+
+$nettleie_kr = $maned_kwh * $nettleie_per_kwh;
+
+// Kapasitetsledd: gjennomsnitt av de 3 høyeste dagstoppene
+arsort($topp_per_dag);
+$topp3        = array_slice($topp_per_dag, 0, 3, true);
+$kapasitet_kw = count($topp3) > 0 ? round(array_sum($topp3) / count($topp3), 2) : 0.0;
+
+$kapasitet_kr     = 0.0;
+$kapasitet_trinn  = null;
+$neste_trinn      = null;
+if (defined('KAPASITETSLEDD_TRINN')) {
+    $trinn_liste = KAPASITETSLEDD_TRINN;
+    foreach ($trinn_liste as $i => $trinn) {
+        if ($kapasitet_kw < $trinn['til_kw']) {
+            $kapasitet_kr    = (float)$trinn['kr'];
+            $kapasitet_trinn = $trinn;
+            if (isset($trinn_liste[$i + 1])) $neste_trinn = $trinn_liste[$i + 1];
+            break;
+        }
+        // Highest tier
+        $kapasitet_kr    = (float)$trinn['kr'];
+        $kapasitet_trinn = $trinn;
+    }
+}
+
+$total_maned_kr   = $energi_kr + $nettleie_kr + $kapasitet_kr;
+$skalering        = $dager_gatt > 1 ? $dager_i_maned / $dager_gatt : 1;
+$prognose_kr      = ($energi_kr + $nettleie_kr) * $skalering + $kapasitet_kr;
+$prognose_kwh     = $maned_kwh * $skalering;
+
+// Trinn-progressbar: hvor langt i gjeldende trinn
+$trinn_pst = 0;
+if ($kapasitet_trinn) {
+    $trinn_bredde = $kapasitet_trinn['til_kw'] - $kapasitet_trinn['fra_kw'];
+    $trinn_pst = $trinn_bredde > 0
+        ? min(100, round(($kapasitet_kw - $kapasitet_trinn['fra_kw']) / $trinn_bredde * 100))
+        : 100;
+}
+$kw_til_neste = $neste_trinn ? round($neste_trinn['fra_kw'] - $kapasitet_kw, 2) : null;
+
+// ── A2: Kost per kurs fra kurstest.sqlite ──────────────────────────────────
+$kurs_estimater = [];
+$ksq_sti = __DIR__ . '/data/kurstest.sqlite';
+if (file_exists($ksq_sti)) {
+    try {
+        $ksq = new PDO('sqlite:' . $ksq_sti, null, null, [
+            PDO::ATTR_ERRMODE            => PDO::ERRMODE_SILENT,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+        $kurs_estimater = $ksq->query("
+            SELECT k.id, k.navn, k.fase, k.status, k.av_grunn,
+                   (SELECT CAST(
+                       SUM(CAST(estimat_w AS REAL) * CASE WHEN kvalitet='god' THEN 1.0 ELSE 0.5 END) AS REAL
+                    ) / SUM(CASE WHEN kvalitet='god' THEN 1.0 ELSE 0.5 END)
+                    FROM kurstest
+                    WHERE kurs_id = k.id AND ignorert = 0 AND estimat_w > 0
+                   ) AS estimat_w,
+                   (SELECT COUNT(*) FROM kurstest
+                    WHERE kurs_id = k.id AND ignorert = 0 AND estimat_w > 0
+                   ) AS n_tester
+            FROM kurs k
+            WHERE k.aktiv = 1
+            ORDER BY estimat_w DESC
+        ")->fetchAll() ?: [];
+    } catch (\Throwable) {}
+}
 ?>
 <!DOCTYPE html>
 <html lang="no">
@@ -150,19 +250,57 @@ main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px
 /* Ingen data */
 .ingen-data{text-align:center;font-family:var(--serif);font-style:italic;color:var(--ink-lt);padding:60px 0}
 
+/* Månedskostnad */
+.seksjon{margin-bottom:48px}
+.section-head{display:flex;align-items:center;gap:12px;margin-bottom:24px}
+.maned-rad{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule);margin-bottom:20px}
+.maned-boks{background:var(--bg);padding:18px 20px}
+.maned-etikett{font-size:.72rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:8px}
+.maned-verdi{font-family:var(--serif);font-size:1.6rem;font-weight:700;line-height:1}
+.maned-sub{font-size:.72rem;color:var(--ink-lt);margin-top:5px;line-height:1.5}
+.maned-prognose{font-size:.82rem;color:var(--ink-lt);border-top:1px solid var(--rule-lt);padding-top:12px;line-height:1.8}
+.maned-prognose strong{color:var(--ink)}
+
+/* Effekttrinn */
+.trinn-boks{border:1px solid var(--rule);padding:16px 20px;margin-bottom:20px}
+.trinn-topp{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:12px;flex-wrap:wrap}
+.trinn-label{font-family:var(--serif);font-size:1.3rem;font-weight:700}
+.trinn-kw{font-size:.82rem;color:var(--ink-lt);line-height:1.6}
+.trinn-bar-wrap{height:8px;background:#ebebeb;border-radius:4px;overflow:hidden;margin-bottom:8px}
+.trinn-bar{height:8px;border-radius:4px;background:var(--green);transition:width .4s}
+.trinn-bar.warn{background:var(--amber)}
+.trinn-bar.hoy{background:var(--red)}
+.trinn-meta{font-size:.78rem;color:var(--ink-lt);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+
+/* Kost per kurs */
+.kost-tab{width:100%;border-collapse:collapse;font-size:.85rem}
+.kost-tab thead th{font-size:.72rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);padding:0 12px 8px;text-align:left;border-bottom:1px solid var(--rule)}
+.kost-tab thead th:last-child,.kost-tab thead th:nth-child(3),.kost-tab thead th:nth-child(4){text-align:right}
+.kost-tab tbody tr{border-bottom:1px solid var(--rule-lt)}
+.kost-tab tbody tr:last-child{border-bottom:none}
+.kost-tab td{padding:9px 12px;vertical-align:middle}
+.kost-tab td:nth-child(3),.kost-tab td:nth-child(4){text-align:right;font-variant-numeric:tabular-nums}
+.kost-watt{font-weight:600}
+.kost-sub{font-size:.72rem;color:var(--ink-lt);display:block;margin-top:1px}
+.kost-av{opacity:.5;font-style:italic}
+
 footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 .footer-inner{max-width:var(--max);margin:0 auto;display:flex;justify-content:space-between;font-size:.72rem;color:var(--ink-lt);font-weight:300}
 
 @media(max-width:800px){
   .kort-rad{grid-template-columns:repeat(2,1fr)}
   .chart-grid{grid-template-columns:1fr}
+  .maned-rad{grid-template-columns:repeat(2,1fr)}
 }
 @media(max-width:520px){
   .kort-rad{grid-template-columns:1fr 1fr}
   .kort-verdi{font-size:1.6rem}
+  .maned-rad{grid-template-columns:1fr 1fr}
+  .maned-verdi{font-size:1.3rem}
   main{padding:20px 16px 60px}
   .masthead{font-size:1.5rem}
   .header-dateline{display:none}
+  .kost-tab thead th:nth-child(4),.kost-tab td:nth-child(4){display:none}
 }
 </style>
 </head>
@@ -264,6 +402,137 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <?php endif; ?>
     </div>
   </div>
+
+  <?php if (!empty($timer_maned)): ?>
+  <!-- ── Månedskostnad (A1) ─────────────────────────────────────── -->
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Månedskostnad</span>
+      <div class="section-rule"></div>
+      <span style="font-size:.72rem;color:var(--ink-lt)"><?= $naa->format('F Y') ?> · <?= $dager_gatt ?> av <?= $dager_i_maned ?> dager</span>
+    </div>
+
+    <div class="maned-rad">
+      <div class="maned-boks">
+        <div class="maned-etikett">Energi (Tibber)</div>
+        <div class="maned-verdi"><?= number_format($energi_kr, 0, ',', '&nbsp;') ?><span style="font-size:.8rem;font-weight:400;color:var(--ink-mid);margin-left:4px">kr</span></div>
+        <div class="maned-sub"><?= number_format($maned_kwh, 1, ',', '&nbsp;') ?> kWh
+          <?php if ($stotte_kr > 1): ?> · Støtte: <?= number_format($stotte_kr, 0, ',', '&nbsp;') ?> kr<?php endif; ?>
+        </div>
+      </div>
+      <div class="maned-boks">
+        <div class="maned-etikett">Nettleie energiledd</div>
+        <div class="maned-verdi"><?= number_format($nettleie_kr, 0, ',', '&nbsp;') ?><span style="font-size:.8rem;font-weight:400;color:var(--ink-mid);margin-left:4px">kr</span></div>
+        <div class="maned-sub"><?= number_format($nettleie_per_kwh, 4, ',', '') ?> kr/kWh inkl. mva</div>
+      </div>
+      <div class="maned-boks">
+        <div class="maned-etikett">Kapasitetsledd</div>
+        <div class="maned-verdi"><?= number_format($kapasitet_kr, 0, ',', '&nbsp;') ?><span style="font-size:.8rem;font-weight:400;color:var(--ink-mid);margin-left:4px">kr</span></div>
+        <div class="maned-sub">
+          <?php if ($kapasitet_trinn): ?>
+            <?= number_format($kapasitet_trinn['fra_kw'], 0, ',', '') ?>–<?= number_format($kapasitet_trinn['til_kw'], 0, ',', '') ?> kW · <?= number_format($kapasitet_kw, 1, ',', '') ?> kW topp
+          <?php else: ?>Ikke beregnet<?php endif; ?>
+        </div>
+      </div>
+      <div class="maned-boks" style="background:var(--bg)">
+        <div class="maned-etikett">Totalt så langt</div>
+        <div class="maned-verdi" style="color:var(--accent)"><?= number_format($total_maned_kr, 0, ',', '&nbsp;') ?><span style="font-size:.8rem;font-weight:400;color:var(--ink-mid);margin-left:4px">kr</span></div>
+        <div class="maned-sub">Prognose måneden: <strong style="color:var(--ink)"><?= number_format($prognose_kr, 0, ',', '&nbsp;') ?> kr</strong></div>
+      </div>
+    </div>
+
+    <?php if ($kapasitet_trinn): ?>
+    <div class="trinn-boks">
+      <div class="trinn-topp">
+        <div>
+          <div class="trinn-label">
+            Effekttrinn <?= number_format($kapasitet_trinn['fra_kw'], 0, ',', '') ?>–<?= number_format($kapasitet_trinn['til_kw'], 0, ',', '') ?> kW
+            <span style="font-size:.8rem;font-weight:400;color:var(--ink-mid);font-family:var(--sans)"> · <?= number_format($kapasitet_kr, 0, ',', '&nbsp;') ?> kr/mnd</span>
+          </div>
+        </div>
+        <div class="trinn-kw" style="text-align:right">
+          Høyeste topp: <strong><?= number_format($kapasitet_kw, 2, ',', '') ?> kW</strong>
+          (<?= count($topp3) ?> dag<?= count($topp3) != 1 ? 'er' : '' ?>)<br>
+          <?php if ($kw_til_neste !== null && $kw_til_neste > 0): ?>
+            <?= number_format($kw_til_neste, 2, ',', '') ?> kW til neste trinn (<?= number_format($neste_trinn['kr'], 0, ',', '&nbsp;') ?> kr/mnd)
+          <?php else: ?>
+            Øverste trinn nådd
+          <?php endif; ?>
+        </div>
+      </div>
+      <?php
+        $trinn_farge = $trinn_pst >= 80 ? 'hoy' : ($trinn_pst >= 50 ? 'warn' : '');
+      ?>
+      <div class="trinn-bar-wrap">
+        <div class="trinn-bar <?= $trinn_farge ?>" style="width:<?= $trinn_pst ?>%"></div>
+      </div>
+      <div class="trinn-meta">
+        <span><?= number_format($kapasitet_trinn['fra_kw'], 0, ',', '') ?> kW</span>
+        <span><?= number_format($trinn_pst, 0, ',', '') ?>% av trinnets bredde</span>
+        <span><?= number_format($kapasitet_trinn['til_kw'], 0, ',', '') ?> kW</span>
+      </div>
+    </div>
+    <?php endif; ?>
+
+    <div class="maned-prognose">
+      Prognose basert på <?= $dager_gatt ?> dager: <strong><?= number_format($prognose_kwh, 0, ',', '&nbsp;') ?> kWh</strong>
+      og <strong><?= number_format($prognose_kr, 0, ',', '&nbsp;') ?> kr</strong> for <?= $naa->format('F') ?>.
+      Kapasitetsledd fastsettes ut ifra <?= count($topp3) ?> av 3 nødvendige topp-dager.
+    </div>
+  </div>
+  <?php endif; ?>
+
+  <?php
+  $kurs_med_estimat = array_filter($kurs_estimater, fn($k) => $k['estimat_w'] > 0);
+  if (!empty($kurs_med_estimat)):
+  ?>
+  <!-- ── Kost per kurs (A2) ─────────────────────────────────────── -->
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Kost per kurs</span>
+      <div class="section-rule"></div>
+      <span style="font-size:.72rem;color:var(--ink-lt)">Basert på kursmålinger · <?= number_format($total_kr_kwh ?? ($nettleie_per_kwh + ($spotpris['kr'] ?? 0)), 2, ',', '') ?> kr/kWh nå</span>
+    </div>
+    <table class="kost-tab">
+      <thead>
+        <tr>
+          <th style="width:40%">Kurs</th>
+          <th style="width:15%">Effekt</th>
+          <th style="width:15%">kr/time</th>
+          <th style="width:15%">kr/mnd (alltid på)</th>
+          <th style="width:15%">Tester</th>
+        </tr>
+      </thead>
+      <tbody>
+      <?php
+      $pris_naa = $total_kr_kwh ?? ($nettleie_per_kwh + (float)($spotpris['kr'] ?? 0));
+      foreach ($kurs_med_estimat as $k):
+          $w   = (float)$k['estimat_w'];
+          $kph = round($w / 1000 * $pris_naa, 2);
+          $kpm = round($w / 1000 * 24 * 30 * $pris_naa, 0);
+          $er_av = $k['status'] === 'av';
+      ?>
+      <tr class="<?= $er_av ? 'kost-av' : '' ?>">
+        <td>
+          <?= htmlspecialchars($k['navn']) ?>
+          <?php if ($er_av): ?>
+            <span style="font-size:.72rem;color:var(--ink-lt)"> · av (<?= htmlspecialchars($k['av_grunn'] ?? '') ?>)</span>
+          <?php endif; ?>
+        </td>
+        <td><span class="kost-watt"><?= number_format($w, 0, ',', '&nbsp;') ?> W</span></td>
+        <td><?= number_format($kph, 2, ',', '') ?> kr</td>
+        <td><?= number_format($kpm, 0, ',', '&nbsp;') ?> kr</td>
+        <td><span class="kost-sub"><?= (int)$k['n_tester'] ?> test<?= $k['n_tester'] != 1 ? 'er' : '' ?></span></td>
+      </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+    <p style="font-size:.75rem;color:var(--ink-lt);margin-top:10px;line-height:1.7">
+      kr/mnd er beregnet som om kursen er på hele måneden — reelt forbruk avhenger av bruksmønster.
+      Gjør kursmålinger i Sikringer-fanen for å legge til flere kurser.
+    </p>
+  </div>
+  <?php endif; ?>
 
 </main>
 <footer><div class="footer-inner"><span>lak.kvisle.no / strøm</span><span>Oppdateres hvert 30. sek</span></div></footer>
