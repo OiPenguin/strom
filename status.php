@@ -164,6 +164,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
     <a href="/strom/kurs.php">Sikringer</a>
     <a href="/strom/status.php" class="aktiv">Status</a>
     <a href="/strom/vaer.php">Vær</a>
+    <a href="/strom/om.php">Om</a>
     <a href="/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
   </nav>
 </header>
