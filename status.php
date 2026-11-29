@@ -75,6 +75,11 @@ $ingest_ok   = $ingest_sek !== null && $ingest_sek < 900;   // ok < 15 min
 $ingest_warn = $ingest_sek !== null && $ingest_sek < 3600;  // warn < 1 t
 
 $cron_scriptsti = '/var/www/vhosts/100791.webspace.stwcp.net/lak.kvisle.no/strom/scripts';
+
+$sist_varslet_rad = $strom_pdo->query(
+    "SELECT verdi FROM strom_status WHERE nokkel = 'sist_varslet_gap'"
+)->fetchColumn();
+$sjekk_varslet_sek = $sist_varslet_rad ? (int)(time() - strtotime($sist_varslet_rad)) : null;
 ?>
 <!DOCTYPE html>
 <html lang="no">
@@ -341,7 +346,15 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
           <td><code>cron_sjekk.php</code></td>
           <td>Hvert 5. min</td>
           <td><code><?= htmlspecialchars($cron_scriptsti) ?>/cron_sjekk.php</code></td>
-          <td class="warn">Kan ikke verifiseres</td>
+          <td class="<?php
+            if ($ingest_ok) echo 'ok';
+            elseif ($sjekk_varslet_sek !== null && $sjekk_varslet_sek < 7200) echo 'warn';
+            else echo 'warn';
+          ?>"><?php
+            if ($ingest_ok) echo 'Kjører';
+            elseif ($sjekk_varslet_sek !== null) echo 'Varslet (' . alder_tekst($sjekk_varslet_sek) . ')';
+            else echo 'Ukjent';
+          ?></td>
         </tr>
         <tr>
           <td><code>cron_export.php</code></td>
