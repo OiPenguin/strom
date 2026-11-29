@@ -40,6 +40,35 @@ foreach ($rader as $r) {
 }
 $nedbor_siste_24t = array_sum(array_slice($nedbor_24h, -24));
 $siste_ts = !empty($rader) ? (int)end($rader)['ts'] : null;
+
+// B4: Temperaturkorrelasjon – forbruk vs. utetemperatur (strom_dogn)
+$korr_stmt = $strom_pdo->query(
+    'SELECT kwh, utetemp FROM strom_dogn WHERE utetemp IS NOT NULL AND kwh > 0 ORDER BY dato'
+);
+$korr_points = [];
+foreach ($korr_stmt->fetchAll() as $r) {
+    $korr_points[] = ['x' => round((float)$r['utetemp'], 1), 'y' => round((float)$r['kwh'] / 1000, 2)];
+}
+$r_kvadrat = null;
+$reg_linje = [];
+$korr_stigning = null;
+if (count($korr_points) >= 5) {
+    $n = count($korr_points);
+    $sx = $sy = $sxy = $sx2 = 0;
+    foreach ($korr_points as $p) { $sx += $p['x']; $sy += $p['y']; $sxy += $p['x']*$p['y']; $sx2 += $p['x']**2; }
+    $denom = $n * $sx2 - $sx ** 2;
+    if (abs($denom) > 1e-9) {
+        $korr_stigning  = ($n * $sxy - $sx * $sy) / $denom;
+        $skjaering = ($sy - $korr_stigning * $sx) / $n;
+        $y_snitt = $sy / $n;
+        $ss_tot = $ss_res = 0;
+        foreach ($korr_points as $p) { $ss_tot += ($p['y'] - $y_snitt)**2; $ss_res += ($p['y'] - ($korr_stigning*$p['x']+$skjaering))**2; }
+        $r_kvadrat = $ss_tot > 0 ? round(1 - $ss_res / $ss_tot, 2) : null;
+        $min_t = min(array_column($korr_points, 'x'));
+        $max_t = max(array_column($korr_points, 'x'));
+        $reg_linje = [['x'=>$min_t,'y'=>round($korr_stigning*$min_t+$skjaering,2)],['x'=>$max_t,'y'=>round($korr_stigning*$max_t+$skjaering,2)]];
+    }
+}
 ?>
 <!DOCTYPE html>
 <html lang="no">
@@ -163,6 +192,29 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   </div>
   <?php endif; ?>
 
+  <?php if (count($korr_points) >= 5): ?>
+  <div class="chart-boks">
+    <div class="chart-tittel">
+      Forbruk vs. temperatur (daglig kWh)
+      <?php if ($r_kvadrat !== null): ?>
+        <span style="font-weight:400;color:var(--ink-lt);letter-spacing:0;text-transform:none">
+          · R² = <?= number_format($r_kvadrat, 2, ',', '') ?>
+          <?php if ($korr_stigning !== null): ?>
+            · <?= $korr_stigning < 0 ? 'negativt sammenheng (mer forbruk ved kulde)' : 'positivt sammenheng' ?>
+          <?php endif; ?>
+        </span>
+      <?php endif; ?>
+    </div>
+    <div class="chart-wrap" style="height:240px"><canvas id="chartKorr"></canvas></div>
+    <p style="font-size:.72rem;color:var(--ink-lt);margin-top:8px;line-height:1.5">
+      Hvert punkt er én dag. Stiplet linje er lineær regresjon.
+      <?php if ($korr_stigning !== null && $r_kvadrat > 0.3): ?>
+        Forbruket endres med ca. <?= number_format(abs($korr_stigning), 1, ',', '') ?> kWh per grad.
+      <?php endif; ?>
+    </p>
+  </div>
+  <?php endif; ?>
+
   <?php endif; ?>
 </main>
 <footer><div class="footer-inner"><span>lak.kvisle.no / vær</span><span>Kilde: open-meteo.com</span></div></footer>
@@ -205,6 +257,33 @@ new Chart(document.getElementById('chartNedbor'), {
   options: { ...baseOpts, scales: { ...baseOpts.scales,
     y: { ...baseOpts.scales.y, beginAtZero: true,
          ticks: { font: { size: 10 }, callback: v => v + ' mm' } } } }
+});
+<?php endif; ?>
+<?php if (count($korr_points) >= 5): ?>
+new Chart(document.getElementById('chartKorr'), {
+  type: 'scatter',
+  data: {
+    datasets: [
+      { label: 'Dager', data: <?= json_encode($korr_points) ?>,
+        backgroundColor: 'rgba(26,79,138,.55)', pointRadius: 5, pointHoverRadius: 7 },
+      <?php if (!empty($reg_linje)): ?>
+      { label: 'Trend', type: 'line', data: <?= json_encode($reg_linje) ?>,
+        borderColor: '#b5262e', borderWidth: 1.5, borderDash: [5,3],
+        pointRadius: 0, fill: false }
+      <?php endif; ?>
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend: { display: false },
+      tooltip: { callbacks: { label: ctx => ctx.parsed.x + '°C  –  ' + ctx.parsed.y + ' kWh' } } },
+    scales: {
+      x: { title: { display: true, text: 'Temperatur (°C)', font: { size: 10 } },
+           grid: { display: false }, ticks: { font: { size: 10 }, callback: v => v + '°' } },
+      y: { title: { display: true, text: 'kWh/dag', font: { size: 10 } },
+           grid: { color: '#ebebeb' }, ticks: { font: { size: 10 } }, beginAtZero: true }
+    }
+  }
 });
 <?php endif; ?>
 </script>

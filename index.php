@@ -89,6 +89,14 @@ $maned_start = (int)(new DateTimeImmutable('first day of this month 00:00:00', $
 $dager_i_maned = (int)$naa->format('t');
 $dager_gatt    = (int)$naa->format('j');
 
+// B5: Månedlig sammenligning – forrige måned
+$forrige_start = (int)(new DateTimeImmutable('first day of last month 00:00:00', $tz))->getTimestamp();
+$forrige_slutt  = (int)(new DateTimeImmutable('last day of last month 23:59:59', $tz))->getTimestamp();
+$forrige_navn   = (new DateTimeImmutable('first day of last month', $tz))->format('F');
+$forrige_stmt   = $strom_pdo->prepare('SELECT SUM(kwh) FROM strom_time WHERE ts >= ? AND ts <= ?');
+$forrige_stmt->execute([$forrige_start, $forrige_slutt]);
+$forrige_kwh = round((float)($forrige_stmt->fetchColumn() ?: 0) / 1000, 1);
+
 $timer_maned = $strom_pdo->query(
     "SELECT t.ts, t.kwh, p.kr
      FROM strom_time t
@@ -158,6 +166,26 @@ if ($kapasitet_trinn) {
 $kw_til_neste = $neste_trinn ? round($neste_trinn['fra_kw'] - $kapasitet_kw, 2) : null;
 
 // ── A2: Kost per kurs fra kurstest.sqlite ──────────────────────────────────
+// C8: Prisbevissthet – morgendagens priser og beste/dårligste timer
+$imorgen_start = (int)(new DateTimeImmutable('tomorrow 00:00:00', $tz))->getTimestamp();
+$imorgen_slutt  = $imorgen_start + 86399;
+$pris_imorgen = $strom_pdo->prepare(
+    'SELECT ts, kr FROM strom_pris WHERE ts >= ? AND ts <= ? ORDER BY ts'
+);
+$pris_imorgen->execute([$imorgen_start, $imorgen_slutt]);
+$imorgen_rader = $pris_imorgen->fetchAll();
+
+$imorgen_labels = $imorgen_kr = [];
+foreach ($imorgen_rader as $p) {
+    $dt = (new DateTimeImmutable('@' . (int)$p['ts']))->setTimezone($tz);
+    $imorgen_labels[] = $dt->format('H');
+    $imorgen_kr[]     = round((float)$p['kr'] * 100, 1); // øre
+}
+$imorgen_min = !empty($imorgen_kr) ? min($imorgen_kr) : null;
+$imorgen_maks = !empty($imorgen_kr) ? max($imorgen_kr) : null;
+$imorgen_min_time = $imorgen_min !== null ? array_search($imorgen_min, $imorgen_kr) : null;
+$imorgen_maks_time = $imorgen_maks !== null ? array_search($imorgen_maks, $imorgen_kr) : null;
+
 // Fasemåling: siste råmåling med fase-data
 $fase_rad = $strom_pdo->query(
     'SELECT i1, i3, u1, u2, u3 FROM strom_raa ORDER BY ts DESC LIMIT 1'
@@ -583,6 +611,12 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       Prognose basert på <?= $dager_gatt ?> dager: <strong><?= number_format($prognose_kwh, 0, ',', '&nbsp;') ?> kWh</strong>
       og <strong><?= number_format($prognose_kr, 0, ',', '&nbsp;') ?> kr</strong> for <?= $naa->format('F') ?>.
       Kapasitetsledd fastsettes ut ifra <?= count($topp3) ?> av 3 nødvendige topp-dager.
+      <?php if ($forrige_kwh > 0): ?>
+      · <?= ucfirst($forrige_navn) ?>: <strong><?= number_format($forrige_kwh, 1, ',', '&nbsp;') ?> kWh</strong>
+      <?php if ($prognose_kwh > 0): $endring_pst = round(($prognose_kwh - $forrige_kwh) / $forrige_kwh * 100); ?>
+        <span style="color:<?= $endring_pst > 0 ? 'var(--red)' : 'var(--green)' ?>">(<?= $endring_pst > 0 ? '+' : '' ?><?= $endring_pst ?>%)</span>
+      <?php endif; ?>
+      <?php endif; ?>
     </div>
   </div>
   <?php endif; ?>
@@ -635,6 +669,95 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
     <p style="font-size:.75rem;color:var(--ink-lt);margin-top:10px;line-height:1.7">
       kr/mnd er beregnet som om kursen er på hele måneden — reelt forbruk avhenger av bruksmønster.
       Gjør kursmålinger i Sikringer-fanen for å legge til flere kurser.
+    </p>
+  </div>
+  <?php endif; ?>
+
+  <?php if (!empty($imorgen_rader)): ?>
+  <!-- ── C8: Prisbevissthet ─────────────────────────────────────── -->
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Priser i morgen</span>
+      <div class="section-rule"></div>
+      <span style="font-size:.72rem;color:var(--ink-lt)"><?= count($imorgen_rader) ?> timer lastet</span>
+    </div>
+    <div style="border:1px solid var(--rule);padding:16px 20px;margin-bottom:12px">
+      <div style="display:flex;gap:24px;flex-wrap:wrap;margin-bottom:16px">
+        <?php if ($imorgen_min !== null): ?>
+        <div>
+          <div class="kort-etikett" style="margin-bottom:4px">Billigste time</div>
+          <div style="font-family:var(--serif);font-size:1.3rem;font-weight:700;color:var(--green)">
+            <?= number_format($imorgen_min, 1, ',', '') ?> øre
+          </div>
+          <div style="font-size:.78rem;color:var(--ink-lt)">kl. <?= $imorgen_labels[$imorgen_min_time] ?>:00</div>
+        </div>
+        <?php endif; ?>
+        <?php if ($imorgen_maks !== null): ?>
+        <div>
+          <div class="kort-etikett" style="margin-bottom:4px">Dyreste time</div>
+          <div style="font-family:var(--serif);font-size:1.3rem;font-weight:700;color:var(--red)">
+            <?= number_format($imorgen_maks, 1, ',', '') ?> øre
+          </div>
+          <div style="font-size:.78rem;color:var(--ink-lt)">kl. <?= $imorgen_labels[$imorgen_maks_time] ?>:00</div>
+        </div>
+        <?php endif; ?>
+        <?php if ($imorgen_min !== null && $imorgen_maks !== null): ?>
+        <div>
+          <div class="kort-etikett" style="margin-bottom:4px">Spenn</div>
+          <div style="font-family:var(--serif);font-size:1.3rem;font-weight:700">
+            <?= number_format($imorgen_maks - $imorgen_min, 1, ',', '') ?> øre
+          </div>
+          <div style="font-size:.78rem;color:var(--ink-lt)">maks − min</div>
+        </div>
+        <?php endif; ?>
+      </div>
+      <div class="chart-tittel">Spotpris i morgen (øre/kWh ekskl. mva)</div>
+      <div class="chart-wrap" style="height:120px"><canvas id="chartImorgen"></canvas></div>
+    </div>
+    <p style="font-size:.72rem;color:var(--ink-lt);line-height:1.5">
+      Flytt tungt forbruk (vaskmaskin, oppvaskmaskin, el-bil-lading) til billigste timer.
+    </p>
+  </div>
+  <?php endif; ?>
+
+  <?php
+  $aktive_kurs = array_values(array_filter($kurs_estimater, fn($k) => $k['estimat_w'] > 0 && $k['status'] !== 'av'));
+  $total_estimat_w = array_sum(array_map(fn($k) => (float)$k['estimat_w'], $aktive_kurs));
+  if (!empty($aktive_kurs) && $total_estimat_w > 0):
+      $pris_naa_c7 = $total_kr_kwh ?? ($nettleie_per_kwh + (float)($spotpris['kr'] ?? 0));
+      $total_kpm_c7 = array_sum(array_map(fn($k) => (float)$k['estimat_w'] / 1000 * 24 * 30 * $pris_naa_c7, $aktive_kurs));
+  ?>
+  <!-- ── C7: Sparepotensial ─────────────────────────────────────── -->
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Sparepotensial</span>
+      <div class="section-rule"></div>
+      <span style="font-size:.72rem;color:var(--ink-lt)">Aktive kurs · <?= number_format($total_kpm_c7, 0, ',', '&nbsp;') ?> kr/mnd totalt (kontinuerlig bruk)</span>
+    </div>
+    <div style="display:flex;flex-direction:column;gap:9px">
+    <?php foreach ($aktive_kurs as $i => $k):
+        $w   = (float)$k['estimat_w'];
+        $kpm = round($w / 1000 * 24 * 30 * $pris_naa_c7, 0);
+        $pst = $total_estimat_w > 0 ? round($w / $total_estimat_w * 100) : 0;
+        $farge = $pst >= 25 ? 'var(--red)' : ($pst >= 10 ? 'var(--amber)' : 'var(--ink-mid)');
+    ?>
+    <div style="display:grid;grid-template-columns:24px 1fr 72px;align-items:center;gap:10px">
+      <div style="font-size:.72rem;color:var(--ink-lt);text-align:right"><?= $i+1 ?>.</div>
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:3px">
+          <span style="font-size:.85rem"><?= htmlspecialchars($k['navn']) ?></span>
+          <span style="font-size:.72rem;color:var(--ink-lt)"><?= number_format($w, 0, ',', '&nbsp;') ?>&nbsp;W · <?= $pst ?>%</span>
+        </div>
+        <div style="height:5px;background:var(--rule-lt);border-radius:3px;overflow:hidden">
+          <div style="height:5px;width:<?= $pst ?>%;background:<?= $farge ?>;border-radius:3px"></div>
+        </div>
+      </div>
+      <div style="text-align:right;font-size:.85rem;font-weight:600;color:<?= $farge ?>"><?= number_format($kpm, 0, ',', '&nbsp;') ?>&nbsp;kr</div>
+    </div>
+    <?php endforeach; ?>
+    </div>
+    <p style="font-size:.72rem;color:var(--ink-lt);margin-top:10px;line-height:1.5">
+      Rød ≥ 25% av total – høyt sparepotensial. Legg til kursmålinger i Sikringer-fanen for bedre data.
     </p>
   </div>
   <?php endif; ?>
@@ -703,6 +826,20 @@ new Chart(document.getElementById('chart30d'), {
       <?php endif; ?>
     }
   }
+});
+<?php endif; ?>
+<?php if (!empty($imorgen_kr)): ?>
+new Chart(document.getElementById('chartImorgen'), {
+  type: 'bar',
+  data: {
+    labels: <?= json_encode($imorgen_labels) ?>,
+    datasets: [{ data: <?= json_encode($imorgen_kr) ?>,
+      backgroundColor: <?= json_encode(array_map(fn($v) => $v === $imorgen_min ? '#16a34a' : ($v === $imorgen_maks ? '#b5262e' : '#1a4f8a'), $imorgen_kr)) ?>,
+      borderRadius: 2 }]
+  },
+  options: { ...opts, scales: { ...opts.scales,
+    x: { ...opts.scales.x, ticks: { font:{size:9}, callback: v => v+':00' } },
+    y: { ...opts.scales.y, ticks: { font:{size:9}, callback: v => v+' ø' } } } }
 });
 <?php endif; ?>
 </script>
