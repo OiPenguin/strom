@@ -6,11 +6,11 @@ krev_innlogging();
 $tz  = new DateTimeZone('Europe/Oslo');
 $naa = new DateTimeImmutable('now', $tz);
 
-define('VERSJON', '1.0.0');
+define('VERSJON', '0.8.0');
 
 $versjoner = [
     [
-        'nr'   => '1.0.0',
+        'nr'   => '0.8.0',
         'dato' => '29.11.2026',
         'tittel' => 'Kostnadsanalyse',
         'nytt' => [
@@ -199,7 +199,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 <div class="top-bar"></div>
 <header>
   <div class="header-top">
-    <a class="masthead" href="/strom/">lak.kvisle.no</a>
+    <a class="masthead" href="/strom/">Strøm E12b</a>
     <div>
       <a href="/" class="portal-lenke">← Portal</a>
       <div class="header-dateline"><?=$naa->format('l')?><br><?=$naa->format('j. F Y')?></div>

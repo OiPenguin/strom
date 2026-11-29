@@ -223,7 +223,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 <div class="top-bar"></div>
 <header>
   <div class="header-top">
-    <a class="masthead" href="/strom/">lak.kvisle.no</a>
+    <a class="masthead" href="/strom/">Strøm E12b</a>
     <div>
       <a href="/" class="portal-lenke">← Portal</a>
       <div class="header-dateline"><?=$naa->format('l')?><br><?=$naa->format('j. F Y')?></div>

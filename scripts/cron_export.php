@@ -46,7 +46,11 @@ $data = [
 unset($pdo);
 
 $json   = json_encode($data);
-$secret = defined('STROM_EXPORT_SECRET') ? STROM_EXPORT_SECRET : 'cd50d0a93d727dc853a2c74452569865c28a65a40312e5cb3b6ca31816de3fb7';
+if (!defined('STROM_EXPORT_SECRET') || !STROM_EXPORT_SECRET) {
+    fwrite(STDERR, date('Y-m-d H:i:s') . " FEIL: STROM_EXPORT_SECRET ikke definert i config.php\n");
+    exit(1);
+}
+$secret = STROM_EXPORT_SECRET;
 $sig    = hash_hmac('sha256', $json, $secret);   // sign JSON før gzip
 $kropp  = gzencode($json, 6);
 

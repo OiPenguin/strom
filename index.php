@@ -158,6 +158,22 @@ if ($kapasitet_trinn) {
 $kw_til_neste = $neste_trinn ? round($neste_trinn['fra_kw'] - $kapasitet_kw, 2) : null;
 
 // ── A2: Kost per kurs fra kurstest.sqlite ──────────────────────────────────
+// Fasemåling: siste råmåling med fase-data
+$fase_rad = $strom_pdo->query(
+    'SELECT i1, i3, u1, u2, u3 FROM strom_raa ORDER BY ts DESC LIMIT 1'
+)->fetch();
+
+// Siste time med minutt-oppløsning
+$fra_time_ts  = $naa->getTimestamp() - 3600;
+$stmt_minutt  = $strom_pdo->prepare('SELECT ts, watt_snitt FROM strom_minutt WHERE ts >= ? ORDER BY ts');
+$stmt_minutt->execute([$fra_time_ts]);
+$minutt_labels = $minutt_watt = [];
+foreach ($stmt_minutt->fetchAll() as $m) {
+    $dt = (new DateTimeImmutable('@' . (int)$m['ts']))->setTimezone($tz);
+    $minutt_labels[] = $dt->format('H:i');
+    $minutt_watt[]   = (int)$m['watt_snitt'];
+}
+
 $kurs_estimater = [];
 $ksq_sti = __DIR__ . '/data/kurstest.sqlite';
 if (file_exists($ksq_sti)) {
@@ -308,7 +324,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 <div class="top-bar"></div>
 <header>
   <div class="header-top">
-    <a class="masthead" href="/strom/">lak.kvisle.no</a>
+    <a class="masthead" href="/strom/">Strøm E12b</a>
     <div>
       <a href="/" class="portal-lenke">← Portal</a>
       <div class="header-dateline"><?=date('l')?><br><?=date('j. F Y')?></div>
@@ -381,6 +397,80 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <?php else: ?>
       <div class="kort-verdi" style="color:var(--ink-lt)">—</div>
       <div class="kort-sub">Bygger historikk</div>
+      <?php endif; ?>
+    </div>
+  </div>
+
+  <!-- ── Fasemåling ────────────────────────────────────────────────── -->
+  <?php
+  $l1_w = $l2_w = $l3_w = null;
+  if ($fase_rad && $fase_rad['i1'] !== null) $l1_w = round(($fase_rad['u1'] ?? 230) * $fase_rad['i1']);
+  if ($fase_rad && $fase_rad['i3'] !== null) $l3_w = round(($fase_rad['u3'] ?? 230) * $fase_rad['i3']);
+  if ($l1_w !== null && $l3_w !== null && $watt_naa !== null) $l2_w = max(0, $watt_naa - $l1_w - $l3_w);
+  ?>
+  <div class="seksjon" style="margin-bottom:24px">
+    <div class="section-head">
+      <span class="section-kicker">Fasemåling</span>
+      <div class="section-rule"></div>
+      <?php if ($siste): ?>
+      <span style="font-size:.68rem;color:var(--ink-lt)">
+        <span class="puls <?= $fersk ? '' : 'gammel' ?>"></span>
+        <?= $fersk ? 'Oppdatert nå' : (($sist_sek < 3600 ? round($sist_sek/60).' min' : round($sist_sek/3600,1).' t').' siden') ?>
+      </span>
+      <?php endif; ?>
+    </div>
+
+    <div class="kort-rad" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px">
+      <div class="kort">
+        <div class="kort-etikett">Fase 1 (L1)</div>
+        <?php if ($l1_w !== null): ?>
+          <div class="kort-verdi"><?= number_format($l1_w, 0, ',', '&nbsp;') ?><span class="kort-enhet">W</span></div>
+          <div class="kort-sub"><?= round($fase_rad['i1'], 1) ?> A<?= $fase_rad['u1'] ? ' · ' . round($fase_rad['u1']) . ' V' : '' ?></div>
+        <?php else: ?>
+          <div class="kort-verdi" style="font-size:1rem;color:var(--ink-lt);font-family:var(--sans)">Ikke tilgjengelig</div>
+          <div class="kort-sub">fra AMS-grensesnitt</div>
+        <?php endif; ?>
+      </div>
+      <div class="kort">
+        <div class="kort-etikett">Fase 2 (L2)</div>
+        <?php if ($l2_w !== null): ?>
+          <div class="kort-verdi"><?= number_format($l2_w, 0, ',', '&nbsp;') ?><span class="kort-enhet">W</span></div>
+          <div class="kort-sub">beregnet (total − L1 − L3)<?= $fase_rad['u2'] ? ' · ' . round($fase_rad['u2']) . ' V' : '' ?></div>
+        <?php else: ?>
+          <div class="kort-verdi" style="font-size:1rem;color:var(--ink-lt);font-family:var(--sans)">Ikke tilgjengelig</div>
+          <div class="kort-sub">fra AMS-grensesnitt</div>
+        <?php endif; ?>
+      </div>
+      <div class="kort">
+        <div class="kort-etikett">Fase 3 (L3)</div>
+        <?php if ($l3_w !== null): ?>
+          <div class="kort-verdi"><?= number_format($l3_w, 0, ',', '&nbsp;') ?><span class="kort-enhet">W</span></div>
+          <div class="kort-sub"><?= round($fase_rad['i3'], 1) ?> A<?= $fase_rad['u3'] ? ' · ' . round($fase_rad['u3']) . ' V' : '' ?></div>
+        <?php else: ?>
+          <div class="kort-verdi" style="font-size:1rem;color:var(--ink-lt);font-family:var(--sans)">Ikke tilgjengelig</div>
+          <div class="kort-sub">fra AMS-grensesnitt</div>
+        <?php endif; ?>
+      </div>
+    </div>
+
+    <div class="chart-boks" style="margin-bottom:0">
+      <div style="display:flex;align-items:baseline;gap:20px;flex-wrap:wrap;margin-bottom:<?= !empty($minutt_watt) ? 16 : 0 ?>px">
+        <div>
+          <div class="kort-etikett" style="margin-bottom:4px">Totalt</div>
+          <div class="kort-verdi <?=$watt_klasse?>" style="font-size:1.6rem">
+            <?= $watt_naa !== null ? number_format($watt_naa, 0, ',', '&nbsp;') : '—' ?><span class="kort-enhet">W</span>
+          </div>
+        </div>
+        <div style="font-size:.78rem;color:var(--ink-lt);line-height:1.8">
+          <?= ($l1_w === null) ? 'Fase-data ikke tilgjengelig fra AMS-grensesnitt · ' : '' ?>Maks per fase: 25&nbsp;A<br>
+          L1: <?= $l1_w !== null ? number_format($l1_w, 0, ',', '&nbsp;').' W' : '—' ?> ·
+          L2: <?= $l2_w !== null ? number_format($l2_w, 0, ',', '&nbsp;').' W' : '—' ?> ·
+          L3: <?= $l3_w !== null ? number_format($l3_w, 0, ',', '&nbsp;').' W' : '—' ?>
+        </div>
+      </div>
+      <?php if (!empty($minutt_watt)): ?>
+      <div class="chart-tittel">Effekt siste time (W)</div>
+      <div class="chart-wrap"><canvas id="chartMinutt"></canvas></div>
       <?php endif; ?>
     </div>
   </div>
@@ -472,6 +562,20 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
         <span><?= number_format($trinn_pst, 0, ',', '') ?>% av trinnets bredde</span>
         <span><?= number_format($kapasitet_trinn['til_kw'], 0, ',', '') ?> kW</span>
       </div>
+      <p style="font-size:.78rem;color:var(--ink-lt);margin-top:12px;border-top:1px solid var(--rule-lt);padding-top:10px;line-height:1.65">
+        <strong style="color:var(--ink-mid)">Kapasitetsledd</strong> er en månedlig nettleie-kostnad fra Elvia, beregnet ut fra gjennomsnittet av dine 3 høyeste enkelt-time-forbruk (kW) på 3 ulike dager i måneden.
+        <?php if (defined('KAPASITETSLEDD_TRINN')): ?>
+        Trinnene er:
+        <?php foreach (KAPASITETSLEDD_TRINN as $tr): ?>
+          <?= number_format($tr['fra_kw'], 0) ?>–<?= number_format($tr['til_kw'], 0) ?>&nbsp;kW (<?= number_format($tr['kr'], 0, ',', '&nbsp;') ?>&nbsp;kr/mnd)<?= $tr === end(KAPASITETSLEDD_TRINN) ? '.' : ',' ?>
+        <?php endforeach; ?>
+        <?php endif; ?>
+        <?php if ($kapasitet_trinn && $neste_trinn): ?>
+        Du er nå på trinn <strong><?= number_format($kapasitet_trinn['fra_kw'], 0) ?>–<?= number_format($kapasitet_trinn['til_kw'], 0) ?>&nbsp;kW</strong>.
+        Å overskride <?= number_format($kapasitet_trinn['til_kw'], 0) ?>&nbsp;kW i gjennomsnitt øker fakturaen med <strong><?= number_format($neste_trinn['kr'] - $kapasitet_kr, 0, ',', '&nbsp;') ?>&nbsp;kr/mnd</strong>.
+        <?php endif; ?>
+        Reduser toppene ved å spre forbruk utover dagen og unngå å kjøre komfyr, varmepumpe og varmt vann samtidig.
+      </p>
     </div>
     <?php endif; ?>
 
@@ -548,6 +652,20 @@ const opts = {
     y: { grid: { color: '#ebebeb' }, ticks: { font: { size: 10 } }, beginAtZero: true }
   }
 };
+<?php if (!empty($minutt_watt)): ?>
+new Chart(document.getElementById('chartMinutt'), {
+  type: 'line',
+  data: {
+    labels: <?= json_encode($minutt_labels) ?>,
+    datasets: [{ data: <?= json_encode($minutt_watt) ?>,
+      borderColor: '#1a2e1a', backgroundColor: 'rgba(26,46,26,.07)',
+      borderWidth: 1.5, pointRadius: 0, fill: true, spanGaps: false }]
+  },
+  options: { ...opts, scales: { ...opts.scales,
+    y: { ...opts.scales.y, ticks: { font:{size:10},
+         callback: v => v >= 1000 ? (v/1000).toFixed(1)+'k' : v } } } }
+});
+<?php endif; ?>
 <?php if (!empty($timer_kwh)): ?>
 new Chart(document.getElementById('chart24t'), {
   type: 'bar',

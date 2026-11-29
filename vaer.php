@@ -27,8 +27,19 @@ foreach ($rader as $r) {
     if ($r['vind_ms'] !== null) $har_vind   = true;
 }
 
-$siste_temp = !empty($temp_data) ? end($temp_data) : null;
-$siste_ts   = !empty($rader) ? (int)end($rader)['ts'] : null;
+// Bruk siste *fortidlige* verdi for "Nå ute"-boksene (prognose gir feil for fremtiden)
+$naa_ts     = $naa->getTimestamp();
+$siste_temp = null;
+$siste_vind = null;
+$nedbor_24h = [];
+foreach ($rader as $r) {
+    if ((int)$r['ts'] > $naa_ts) continue;
+    if ($r['temp']    !== null) $siste_temp = round((float)$r['temp'], 1);
+    if ($r['vind_ms'] !== null) $siste_vind = round((float)$r['vind_ms'] * 3.6, 1);
+    if ($r['nedbor']  !== null) $nedbor_24h[] = round((float)$r['nedbor'], 1);
+}
+$nedbor_siste_24t = array_sum(array_slice($nedbor_24h, -24));
+$siste_ts = !empty($rader) ? (int)end($rader)['ts'] : null;
 ?>
 <!DOCTYPE html>
 <html lang="no">
@@ -89,7 +100,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 <div class="top-bar"></div>
 <header>
   <div class="header-top">
-    <a class="masthead" href="/strom/">lak.kvisle.no</a>
+    <a class="masthead" href="/strom/">Strøm E12b</a>
     <div>
       <a href="/" class="portal-lenke">← Portal</a>
       <div class="header-dateline"><?=$naa->format('l')?><br><?=$naa->format('j. F Y')?></div>
@@ -126,16 +137,16 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <div class="kort-verdi" style="color:<?= $siste_temp < 0 ? '#1a4f8a' : ($siste_temp > 20 ? '#b5262e' : '#111') ?>"><?= number_format($siste_temp, 1, ',', '') ?><span class="kort-enhet">°C</span></div>
       <?php else: ?><div class="kort-verdi" style="color:#ccc">—</div><?php endif; ?>
     </div>
-    <?php if ($har_nedbor): $nedbor_siste_24t = array_sum(array_slice($nedbor_data, -24)); ?>
+    <?php if ($har_nedbor): ?>
     <div class="kort">
       <div class="kort-etikett">Nedbør siste 24t</div>
       <div class="kort-verdi"><?= number_format($nedbor_siste_24t, 1, ',', '') ?><span class="kort-enhet">mm</span></div>
     </div>
     <?php endif; ?>
-    <?php if ($har_vind): $vind_siste = end($vind_data); ?>
+    <?php if ($har_vind): ?>
     <div class="kort">
       <div class="kort-etikett">Vind nå</div>
-      <div class="kort-verdi"><?= $vind_siste !== null ? number_format($vind_siste, 0, ',', '') : '—' ?><span class="kort-enhet">km/t</span></div>
+      <div class="kort-verdi"><?= $siste_vind !== null ? number_format($siste_vind, 0, ',', '') : '—' ?><span class="kort-enhet">km/t</span></div>
     </div>
     <?php endif; ?>
   </div>

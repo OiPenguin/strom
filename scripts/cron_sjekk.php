@@ -15,7 +15,8 @@ define('GRENSE_SEK',   15 * 60); // varsle etter 15 min uten data
 define('ROLIG_SEK',    60 * 60); // ikke varsle mer enn én gang per time
 
 if (!defined('STROM_VARSLING_EPOST')) {
-    define('STROM_VARSLING_EPOST', 'lars@kvisle.no');
+    fwrite(STDERR, date('Y-m-d H:i:s') . " FEIL: STROM_VARSLING_EPOST ikke definert i config.php\n");
+    exit(1);
 }
 
 function send_varsling(string $emne, string $tekst): void {

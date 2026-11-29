@@ -40,3 +40,10 @@ define('KAPASITETSLEDD_TRINN', [
 
 // true = kvartersmåling (fremtidig Elvia-standard), false = timemåling (nå)
 define('KAPASITET_KVARTERSMALING', false);
+
+// HMAC-nøkkel for eksport cron_export.php → api/update_sqlite.php
+// Generer med: php -r "echo bin2hex(random_bytes(32));"
+define('STROM_EXPORT_SECRET', 'GENERER_OG_LIMS_INN_HER');
+
+// Strømprisstøtte-terskel (kr/kWh eks. mva) – staten dekker 90% av overskudd
+define('STROMSTOTTE_TERSKEL', 0.73);

@@ -43,9 +43,9 @@ $pris_imorgen_ant = (int)$strom_pdo->query(
 $pris_sist_ts = $strom_pdo->query('SELECT MAX(ts) FROM strom_pris')->fetchColumn();
 
 // ── Temperatur ─────────────────────────────────────────────────────────────────
-$temp_rad = $strom_pdo->query(
-    'SELECT ts, temp FROM strom_temp ORDER BY ts DESC LIMIT 1'
-)->fetch();
+$temp_stmt = $strom_pdo->prepare('SELECT ts, temp FROM strom_temp WHERE ts <= ? ORDER BY ts DESC LIMIT 1');
+$temp_stmt->execute([time()]);
+$temp_rad = $temp_stmt->fetch();
 
 // ── Tabellstørrelser (bare MariaDB – information_schema finnes ikke i SQLite) ─
 $tabeller = $is_sqlite ? [] : $strom_pdo->query(
@@ -59,6 +59,7 @@ $tabeller = $is_sqlite ? [] : $strom_pdo->query(
 // ── Hjelpere ───────────────────────────────────────────────────────────────────
 function alder_tekst(?int $sek): string {
     if ($sek === null) return 'aldri';
+    if ($sek < 0) return 'fremtidsdata';
     if ($sek < 60)     return $sek . ' sek siden';
     if ($sek < 3600)   return round($sek / 60) . ' min siden';
     if ($sek < 86400)  return round($sek / 3600, 1) . ' t siden';
@@ -156,7 +157,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 <div class="top-bar"></div>
 <header>
   <div class="header-top">
-    <a class="masthead" href="/strom/">lak.kvisle.no</a>
+    <a class="masthead" href="/strom/">Strøm E12b</a>
     <a href="/" class="portal-lenke">← Portal</a>
   </div>
   <nav class="header-nav">
@@ -243,7 +244,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
         </div>
       </div>
       <div class="status-rad">
-        <div>Siste pris-oppdatering</div>
+        <div>Priser tilgjengelig til</div>
         <div><?php
           if ($pris_sist_ts) {
               $dt = (new DateTimeImmutable('@' . $pris_sist_ts))->setTimezone($tz);
@@ -252,7 +253,9 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
               echo '<span class="feil">Ingen priser i databasen</span>';
           }
         ?></div>
-        <div>—</div>
+        <div class="<?= ($pris_sist_ts && $pris_sist_ts >= $imorgen_start) ? 'ok' : ($pris_sist_ts >= $dag_start_ts ? 'warn' : 'feil') ?>">
+          <?= ($pris_sist_ts && $pris_sist_ts >= $imorgen_start) ? 'OK' : ($pris_sist_ts >= $dag_start_ts ? 'Bare i dag' : 'MANGLER') ?>
+        </div>
       </div>
     </div>
   </div>

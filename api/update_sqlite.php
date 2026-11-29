@@ -12,7 +12,7 @@ require_once dirname(__DIR__) . '/includes/config.php';
 
 $kropp_raw = file_get_contents('php://input');
 $sig       = $_SERVER['HTTP_X_EXPORT_SIG'] ?? '';
-$secret    = defined('STROM_EXPORT_SECRET') ? STROM_EXPORT_SECRET : 'cd50d0a93d727dc853a2c74452569865c28a65a40312e5cb3b6ca31816de3fb7';
+$secret    = defined('STROM_EXPORT_SECRET') ? STROM_EXPORT_SECRET : '';
 
 // LiteSpeed kan dekomprimere gzip-body automatisk — håndter begge tilfeller
 if (strlen($kropp_raw) >= 2 && ord($kropp_raw[0]) === 0x1f && ord($kropp_raw[1]) === 0x8b) {
