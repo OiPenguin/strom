@@ -8,7 +8,13 @@ krev_innlogging();
 
 header('Content-Type: application/json; charset=utf-8');
 
-$ksq = ksq_init();
+try {
+    $ksq = ksq_init();
+} catch (\Throwable $e) {
+    http_response_code(500);
+    echo json_encode(['feil' => 'Databasefeil: ' . $e->getMessage()]);
+    exit;
+}
 
 $action = $_REQUEST['action'] ?? '';
 
@@ -65,7 +71,11 @@ switch ($action) {
 
 function ksq_init(): PDO
 {
-    $sti = dirname(__DIR__) . '/data/kurstest.sqlite';
+    $data_dir = dirname(__DIR__) . '/data';
+    if (!is_dir($data_dir)) {
+        mkdir($data_dir, 0755, true);
+    }
+    $sti = $data_dir . '/kurstest.sqlite';
     $db  = new PDO('sqlite:' . $sti, null, null, [
         PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,
         PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,

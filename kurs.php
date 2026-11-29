@@ -540,14 +540,24 @@ function toggleHistorie(kursId) {
 // ── Last status ───────────────────────────────────────────────
 async function lastStatus() {
   try {
-    const d = await apiGet('status');
+    const r = await fetch(API + '?action=status');
+    const tekst = await r.text();
+    let d;
+    try { d = JSON.parse(tekst); } catch(_) {
+      document.getElementById('kurs-laster').textContent = 'Feil (ikke JSON): ' + tekst.substring(0, 200);
+      return;
+    }
+    if (d.feil) {
+      document.getElementById('kurs-laster').textContent = 'Feil: ' + d.feil;
+      return;
+    }
     document.getElementById('kurs-laster').style.display = 'none';
     document.getElementById('kurs-tab').style.display    = 'table';
     document.getElementById('veil-boks').style.display   = 'block';
     visBanner(d.aktiv_test);
     byggTabell(d.kurser, d.aktiv_test ? d.aktiv_test.id : null);
   } catch(e) {
-    document.getElementById('kurs-laster').textContent = 'Feil ved lasting av kurser.';
+    document.getElementById('kurs-laster').textContent = 'Nettverksfeil: ' + e.message;
   }
 }
 
