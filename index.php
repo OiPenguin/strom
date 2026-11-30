@@ -1083,20 +1083,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 <footer><div class="footer-inner"><span>lak.kvisle.no / strøm</span><span>Oppdateres hvert 30. sek</span></div></footer>
 
 <script>
-window.onerror = function(msg, src, line, col, err) {
-  var d = document.createElement('div');
-  d.style = 'background:#fcc;padding:8px;margin:8px 0;font-family:monospace;font-size:12px';
-  d.textContent = 'JS-feil: ' + msg + ' (' + src + ':' + line + ')';
-  document.body.prepend(d);
-};
-if (typeof Chart === 'undefined') {
-  document.addEventListener('DOMContentLoaded', function() {
-    var d = document.createElement('div');
-    d.style = 'background:#fcc;padding:8px;margin:8px 0;font-family:monospace;font-size:12px';
-    d.textContent = 'Chart.js IKKE LASTET – grafer vil ikke vises';
-    document.body.prepend(d);
-  });
-}
+window.addEventListener('load', function() {
 const opts = {
   responsive: true,
   maintainAspectRatio: false,
@@ -1204,6 +1191,7 @@ new Chart(document.getElementById('chartImorgen'), {
     y: { ...opts.scales.y, ticks: { font:{size:9}, callback: v => v+' ø' } } } }
 });
 <?php endif; ?>
+}); // window.addEventListener('load')
 <?php if ($elbil_sesjon): ?>
 (function() {
   const tsStart = <?= (int)$elbil_sesjon['ts_start'] ?>;
