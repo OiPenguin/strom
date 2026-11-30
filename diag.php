@@ -82,3 +82,19 @@ if (file_exists($logg)) {
 } else {
     echo "IKKE FUNNET: $logg\n";
 }
+
+echo "\n=== STROM.SQLITE strom_time (siste 3, siste 24t-antall) ===\n";
+$sqlite_sti = $rot . '/data/strom.sqlite';
+if (file_exists($sqlite_sti)) {
+    $sq = new PDO('sqlite:' . $sqlite_sti);
+    $r = $sq->query('SELECT ts, kwh, watt_snitt FROM strom_time ORDER BY ts DESC LIMIT 3')->fetchAll(PDO::FETCH_ASSOC);
+    foreach ($r as $row) {
+        echo "ts=" . $row['ts'] . " (" . date('Y-m-d H:i', (int)$row['ts']) . ") kwh=" . round($row['kwh']/1000,2) . " kWh watt=" . $row['watt_snitt'] . "\n";
+    }
+    $cnt24 = $sq->query('SELECT COUNT(*) FROM strom_time WHERE ts >= ' . (time()-86400))->fetchColumn();
+    echo "Antall rader siste 24t: $cnt24\n";
+    $mtime = filemtime($sqlite_sti);
+    echo "sqlite mtime: " . date('Y-m-d H:i:s', $mtime) . "\n";
+} else {
+    echo "FILEN FINNES IKKE\n";
+}
