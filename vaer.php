@@ -99,7 +99,7 @@ body{font-family:var(--sans);background:var(--bg);color:var(--ink);min-height:10
 .top-bar{height:3px;background:var(--topbar)}
 header{background:var(--header-bg);border-bottom:none}
 .header-top{max-width:var(--max);margin:0 auto;padding:22px 24px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
-.masthead-logo{height:32px;width:32px;vertical-align:middle;margin-right:8px}
+.masthead-logo{height:56px;width:56px;vertical-align:middle;margin-right:10px}
 .masthead{font-family:var(--serif);font-size:2rem;font-weight:700;color:var(--header-ink);letter-spacing:-.03em;text-decoration:none;line-height:1}
 .header-dateline{font-size:.8rem;color:var(--header-ink-lt);letter-spacing:.06em;text-transform:uppercase;text-align:right;line-height:1.6}
 .header-nav{max-width:var(--max);margin:0 auto;padding:0 24px;background:var(--header-bg);border-top:1px solid var(--header-rule);display:flex;overflow-x:auto}

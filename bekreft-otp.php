@@ -54,7 +54,7 @@ body{font-family:var(--sans);background:var(--bg);color:var(--ink);min-height:10
 .top-bar{height:3px;background:var(--topbar)}
 header{background:var(--header-bg)}
 .header-top{max-width:var(--max);margin:0 auto;padding:22px 24px 16px}
-.masthead-logo{height:32px;width:32px;vertical-align:middle;margin-right:8px}
+.masthead-logo{height:56px;width:56px;vertical-align:middle;margin-right:10px}
 .masthead{font-family:var(--serif);font-size:2rem;font-weight:700;color:var(--header-ink);letter-spacing:-.03em;text-decoration:none;line-height:1}
 main{flex:1;display:flex;align-items:center;justify-content:center;padding:48px 24px}
 .auth-kort{width:100%;max-width:400px;border:1px solid var(--rule);padding:40px 36px}
