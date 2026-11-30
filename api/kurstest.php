@@ -127,10 +127,16 @@ function ksq_init(): PDO
     if ($n === 0) {
         try {
             $konf = require dirname(__DIR__) . '/includes/kurs_config.php';
-            $ins  = $db->prepare('INSERT INTO kurs (navn, sikring, fase, sortord) VALUES (?,?,?,?)');
+            $ins  = $db->prepare('INSERT INTO kurs (navn, sikring, fase, merknad, aktiv, sortord) VALUES (?,?,?,?,?,?)');
             foreach ($konf as $i => $k) {
-                if (!($k['aktiv'] ?? true)) continue;
-                $ins->execute([$k['navn'], 'B' . (int)$k['A'], $k['fase'] ?: null, $i + 1]);
+                $ins->execute([
+                    $k['navn'],
+                    ($k['type'] ?? 'C') . (int)$k['A'],
+                    $k['fase'] ?: null,
+                    $k['merknad'] ?? '',
+                    ($k['aktiv'] ?? true) ? 1 : 0,
+                    $k['nr'] ?? ($i + 1),
+                ]);
             }
         } catch (\Throwable) {}
     }

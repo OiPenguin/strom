@@ -186,9 +186,9 @@ $imorgen_maks = !empty($imorgen_kr) ? max($imorgen_kr) : null;
 $imorgen_min_time = $imorgen_min !== null ? array_search($imorgen_min, $imorgen_kr) : null;
 $imorgen_maks_time = $imorgen_maks !== null ? array_search($imorgen_maks, $imorgen_kr) : null;
 
-// Fasemåling: siste råmåling med fase-data
+// Fasemåling: siste råmåling med fase-data (kun rader der i1 faktisk er målt)
 $fase_rad = $strom_pdo->query(
-    'SELECT i1, i3, u1, u2, u3 FROM strom_raa ORDER BY ts DESC LIMIT 1'
+    'SELECT ts, i1, i3, u1, u2, u3 FROM strom_raa WHERE i1 IS NOT NULL ORDER BY ts DESC LIMIT 1'
 )->fetch();
 
 // Siste time med minutt-oppløsning
