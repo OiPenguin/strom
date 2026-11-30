@@ -210,11 +210,12 @@ $fase_rad = $strom_pdo->query(
 $fra_time_ts  = $naa->getTimestamp() - 3600;
 $stmt_minutt  = $strom_pdo->prepare('SELECT ts, watt_snitt FROM strom_minutt WHERE ts >= ? ORDER BY ts');
 $stmt_minutt->execute([$fra_time_ts]);
-$minutt_labels = $minutt_watt = [];
+$minutt_labels = $minutt_watt = $minutt_ts = [];
 foreach ($stmt_minutt->fetchAll() as $m) {
     $dt = (new DateTimeImmutable('@' . (int)$m['ts']))->setTimezone($tz);
     $minutt_labels[] = $dt->format('H:i');
     $minutt_watt[]   = (int)$m['watt_snitt'];
+    $minutt_ts[]     = (int)$m['ts'];
 }
 
 $kurs_estimater = [];
@@ -241,6 +242,79 @@ if (file_exists($ksq_sti)) {
             ORDER BY estimat_w DESC
         ")->fetchAll() ?: [];
     } catch (\Throwable) {}
+}
+
+// Varmepumpe-sporing
+$vp_sesjon          = null;
+$vp_maned_kwh       = 0.0;
+$vp_maned_antall    = 0;
+$vp_siste           = null;
+$vp_watt_est        = null;
+$vp_antydning       = null;   // ['retning'=>'paa','delta'=>int,'ts'=>int|null]
+
+// Hent watt-estimat for Varmepumpe kompressor fra allerede innlastet kurstest-data
+foreach ($kurs_estimater as $_k) {
+    if (stripos($_k['navn'], 'Varmepumpe') !== false && stripos($_k['navn'], 'kompressor') !== false && $_k['estimat_w'] > 0) {
+        $vp_watt_est = (int)$_k['estimat_w'];
+        break;
+    }
+}
+
+$vp_sti = __DIR__ . '/data/varmepumpe.sqlite';
+if (file_exists($vp_sti)) {
+    try {
+        $vpdb = new PDO('sqlite:' . $vp_sti, null, null, [
+            PDO::ATTR_ERRMODE            => PDO::ERRMODE_SILENT,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+        $vp_sesjon = $vpdb->query('SELECT * FROM sesjon WHERE ts_stopp IS NULL ORDER BY ts_start DESC LIMIT 1')->fetch() ?: null;
+        $vm_start  = mktime(0, 0, 0, (int)$naa->format('n'), 1);
+        $vms = $vpdb->prepare('SELECT COUNT(*) AS antall, SUM(kwh_est) AS kwh FROM sesjon WHERE ts_start >= ? AND ts_stopp IS NOT NULL');
+        $vms->execute([$vm_start]);
+        $vmr = $vms->fetch();
+        $vp_maned_antall = (int)($vmr['antall'] ?? 0);
+        $vp_maned_kwh    = round((float)($vmr['kwh'] ?? 0), 2);
+        $vp_siste = $vpdb->query('SELECT * FROM sesjon WHERE ts_stopp IS NOT NULL ORDER BY ts_stopp DESC LIMIT 1')->fetch() ?: null;
+    } catch (\Throwable) {}
+}
+
+// Auto-deteksjon: sammenlign siste 5 min vs 15–25 min siden
+// Bare aktiv når: varmepumpe er "av", estimat er kjent, og AMS-data er ferske (< 10 min)
+if (!$vp_sesjon && $vp_watt_est >= 500 && !empty($minutt_ts)
+    && (time() - end($minutt_ts)) < 600) {
+    $terskel   = max(400, (int)($vp_watt_est * 0.60));
+    $naa_ts_vp = time();
+
+    // Gjennomsnitt siste 5 min
+    $siste5_w = [];
+    foreach (array_reverse(array_keys($minutt_ts)) as $idx) {
+        if ($naa_ts_vp - $minutt_ts[$idx] <= 300) $siste5_w[] = $minutt_watt[$idx];
+        if (count($siste5_w) >= 5) break;
+    }
+
+    // Gjennomsnitt 15–25 min siden
+    $for_w = [];
+    foreach (array_keys($minutt_ts) as $idx) {
+        $alder_min = ($naa_ts_vp - $minutt_ts[$idx]) / 60;
+        if ($alder_min >= 15 && $alder_min <= 25) $for_w[] = $minutt_watt[$idx];
+    }
+
+    if (count($siste5_w) >= 3 && count($for_w) >= 3) {
+        $avg_naa = array_sum($siste5_w) / count($siste5_w);
+        $avg_for = array_sum($for_w) / count($for_w);
+        $delta   = (int)round($avg_naa - $avg_for);
+        if ($delta >= $terskel) {
+            // Finn ca. tidspunkt for spranget
+            $jump_ts = null;
+            foreach (array_keys($minutt_ts) as $idx) {
+                if ($minutt_watt[$idx] > $avg_for + $terskel * 0.5) {
+                    $jump_ts = $minutt_ts[$idx];
+                    break;
+                }
+            }
+            $vp_antydning = ['retning' => 'paa', 'delta' => $delta, 'ts' => $jump_ts];
+        }
+    }
 }
 
 // Elbil-lading
@@ -382,6 +456,12 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 .elbil-knapp.stopp{background:var(--red);color:#fff}
 .elbil-knapp:hover{opacity:.85}
 .elbil-amp-sel{font-family:var(--sans);font-size:.85rem;padding:8px 10px;border:1px solid var(--rule);border-radius:3px;background:var(--bg);color:var(--ink)}
+
+/* Varmepumpe-antydning */
+.vp-antydning{background:#fffbeb;border:1px solid #fcd34d;padding:12px 16px;margin-top:10px;display:flex;align-items:flex-start;gap:12px;flex-wrap:wrap;font-size:.82rem;line-height:1.6}
+.vp-antydning-tekst{flex:1;min-width:0}
+.vp-ant-knapp{padding:6px 14px;border:1px solid #d97706;background:#fff;color:#92400e;border-radius:3px;font-size:.8rem;cursor:pointer;font-family:var(--sans);white-space:nowrap;transition:background .12s}
+.vp-ant-knapp:hover{background:#fef3c7}
 
 /* Fasemåling: 3-kolonne → kollapser separat fra 4-kol nøkkeltall */
 .fase-kort-rad{grid-template-columns:repeat(3,1fr)}
@@ -695,6 +775,91 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
     </div>
   </div>
   <?php endif; ?>
+
+  <!-- ── Varmepumpe ───────────────────────────────────────────── -->
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Varmepumpe</span>
+      <div class="section-rule"></div>
+      <span style="font-size:.72rem;color:var(--ink-lt)">Kurs 17 · C16 · manuell sporing<?= $vp_watt_est ? ' · ' . number_format($vp_watt_est, 0, ',', '&nbsp;') . ' W est.' : '' ?></span>
+    </div>
+
+    <div class="elbil-boks">
+    <?php if ($vp_sesjon): ?>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
+        <span class="elbil-puls"></span>
+        <strong>Varmepumpe kjører</strong>
+        <span style="font-size:.8rem;color:var(--ink-lt)">
+          siden <?= date('H:i', (int)$vp_sesjon['ts_start']) ?>
+          · <?= htmlspecialchars($vp_sesjon['modus'] === 'kjoling' ? 'kjøling' : ($vp_sesjon['modus'] === 'vifte' ? 'vifte' : 'varme')) ?>
+        </span>
+      </div>
+      <div class="elbil-rad">
+        <div class="elbil-celle">
+          <div class="elbil-etikett">Varighet</div>
+          <div class="elbil-verdi" id="vpVarighet">—</div>
+        </div>
+        <div class="elbil-celle">
+          <div class="elbil-etikett">Est. kWh</div>
+          <div class="elbil-verdi" id="vpKwh"><?= $vp_sesjon['watt_est'] ? '—' : '<span style="font-size:.85rem;font-family:var(--sans);color:var(--ink-lt)">ingen est.</span>' ?></div>
+        </div>
+        <div class="elbil-celle">
+          <div class="elbil-etikett">Effekt</div>
+          <div class="elbil-verdi"><?= $vp_sesjon['watt_est'] ? number_format((int)$vp_sesjon['watt_est'], 0, ',', '&nbsp;') . '<span style="font-size:.8rem;font-family:var(--sans);font-weight:400;color:var(--ink-mid);margin-left:3px">W</span>' : '<span style="font-size:.85rem;font-family:var(--sans);color:var(--ink-lt)">—</span>' ?></div>
+        </div>
+      </div>
+      <button class="elbil-knapp stopp" onclick="vpStopp()">Stopp</button>
+    <?php else: ?>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap">
+        <label style="font-size:.82rem;color:var(--ink-lt)" for="vpModus">Modus:</label>
+        <select id="vpModus" class="elbil-amp-sel">
+          <option value="varme">Varme</option>
+          <option value="kjoling">Kjøling</option>
+          <option value="vifte">Vifte</option>
+        </select>
+        <button class="elbil-knapp start" onclick="vpStart()">Start</button>
+      </div>
+      <?php if ($vp_siste): ?>
+      <div style="font-size:.8rem;color:var(--ink-lt);line-height:1.8;border-top:1px solid var(--rule-lt);padding-top:10px">
+        Sist: <?= date('d.m.Y H:i', (int)$vp_siste['ts_start']) ?>–<?= date('H:i', (int)$vp_siste['ts_stopp']) ?>
+        · <?= htmlspecialchars($vp_siste['modus'] === 'kjoling' ? 'kjøling' : ($vp_siste['modus'] === 'vifte' ? 'vifte' : 'varme')) ?>
+        <?php if ($vp_siste['kwh_est'] !== null): ?>
+        · <?= number_format((float)$vp_siste['kwh_est'], 2, ',', '') ?> kWh
+        <?php endif; ?>
+      </div>
+      <?php elseif (!$vp_watt_est): ?>
+      <div style="font-size:.78rem;color:var(--ink-lt);border-top:1px solid var(--rule-lt);padding-top:10px;line-height:1.6">
+        Gjør en kursmåling av <strong>Varmepumpe kompressor</strong> (kurs 17) i Sikringer-fanen for å aktivere effektestimater og automatisk deteksjon.
+      </div>
+      <?php endif; ?>
+    <?php endif; ?>
+
+    <?php if ($vp_antydning): ?>
+    <div class="vp-antydning">
+      <div class="vp-antydning-tekst">
+        Strømmåler viser +<?= number_format($vp_antydning['delta'], 0, ',', '&nbsp;') ?> W
+        <?php if ($vp_antydning['ts']): ?>
+          fra ca. kl. <?= date('H:i', (int)$vp_antydning['ts']) ?>
+        <?php endif; ?>.
+        Startet varmepumpen?
+      </div>
+      <button class="vp-ant-knapp" onclick="vpStart(<?= (int)($vp_antydning['ts'] ?? 0) ?>)">Ja, logg dette</button>
+    </div>
+    <?php endif; ?>
+    </div>
+
+    <?php if ($vp_maned_antall > 0 || $vp_sesjon): ?>
+    <div style="display:flex;gap:24px;flex-wrap:wrap;font-size:.82rem;color:var(--ink-lt)">
+      <span>Denne måneden: <strong style="color:var(--ink)"><?= $vp_maned_antall ?> økt<?= $vp_maned_antall != 1 ? 'er' : '' ?></strong></span>
+      <?php if ($vp_maned_kwh > 0): ?>
+      <span>Totalt: <strong style="color:var(--ink)"><?= number_format($vp_maned_kwh, 1, ',', '') ?> kWh</strong></span>
+      <?php if ($total_kr_kwh): ?>
+      <span>Kostnad: <strong style="color:var(--ink)">≈ <?= number_format($vp_maned_kwh * $total_kr_kwh, 0, ',', '&nbsp;') ?> kr</strong></span>
+      <?php endif; ?>
+      <?php endif; ?>
+    </div>
+    <?php endif; ?>
+  </div>
 
   <!-- ── Elbil-lading ─────────────────────────────────────────── -->
   <div class="seksjon">
@@ -1028,6 +1193,48 @@ new Chart(document.getElementById('chartImorgen'), {
   setInterval(oppdater, 15000);
 })();
 <?php endif; ?>
+<?php if ($vp_sesjon): ?>
+(function() {
+  const tsStart  = <?= (int)$vp_sesjon['ts_start'] ?>;
+  const wattEst  = <?= (int)($vp_sesjon['watt_est'] ?? 0) ?>;
+  function oppdater() {
+    const sek = Math.floor(Date.now() / 1000) - tsStart;
+    const min = Math.floor(sek / 60);
+    const ev  = document.getElementById('vpVarighet');
+    const ek  = document.getElementById('vpKwh');
+    if (ev) ev.textContent = min >= 60 ? Math.floor(min/60)+'t '+(min%60)+'m' : min+'m';
+    if (ek && wattEst > 0) ek.textContent = (wattEst * (sek/3600) / 1000).toFixed(2).replace('.',',') + ' kWh';
+  }
+  oppdater();
+  setInterval(oppdater, 15000);
+})();
+<?php endif; ?>
+function vpStart(tsStart) {
+  const modus = document.getElementById('vpModus')?.value ?? 'varme';
+  const watt  = <?= $vp_watt_est ? (int)$vp_watt_est : 0 ?>;
+  const body  = 'action=start&modus=' + encodeURIComponent(modus)
+              + (watt ? '&watt_est=' + watt : '')
+              + (tsStart ? '&ts_start=' + tsStart : '');
+  fetch('/strom/api/varmepumpe.php', {
+    method: 'POST',
+    headers: {'Content-Type':'application/x-www-form-urlencoded'},
+    body
+  }).then(r => r.json()).then(d => {
+    if (d.ok) location.reload();
+    else alert(d.feil ?? 'Feil ved start');
+  }).catch(() => alert('Nettverksfeil'));
+}
+function vpStopp() {
+  if (!confirm('Stopp og lagre varmepumpe-økt?')) return;
+  fetch('/strom/api/varmepumpe.php', {
+    method: 'POST',
+    headers: {'Content-Type':'application/x-www-form-urlencoded'},
+    body: 'action=stopp'
+  }).then(r => r.json()).then(d => {
+    if (d.ok) location.reload();
+    else alert(d.feil ?? 'Feil ved stopp');
+  }).catch(() => alert('Nettverksfeil'));
+}
 function elbilStart() {
   const amp = document.getElementById('elbilAmp')?.value ?? 16;
   fetch('/strom/api/elbil.php', {
