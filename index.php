@@ -1083,13 +1083,11 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 </main>
 <footer><div class="footer-inner"><span>lak.kvisle.no / strøm</span><span>Oppdateres hvert 30. sek</span></div></footer>
 
+<div id="dbg" style="position:fixed;bottom:0;left:0;right:0;background:#1a2e1a;color:#fff;font:12px monospace;padding:6px 12px;z-index:9999">JS ikke kjørt ennå</div>
 <script>
-console.log('strom-script startet, Chart=', typeof Chart);
+document.getElementById('dbg').textContent = 'Script OK · Chart=' + typeof Chart + ' · timer_kwh=<?= count($timer_kwh) ?> rader · dogn_kwh=<?= count($dogn_kwh) ?> rader';
 requestAnimationFrame(function() {
-console.log('rAF fired');
-console.log('timer_kwh', <?= json_encode($timer_kwh) ?>);
-console.log('dogn_kwh', <?= json_encode($dogn_kwh) ?>);
-console.log('minutt_watt len=', <?= count($minutt_watt) ?>);
+document.getElementById('dbg').textContent += ' · rAF OK';
 const opts = {
   responsive: true,
   maintainAspectRatio: false,
@@ -1126,8 +1124,8 @@ new Chart(document.getElementById('chart24t'), {
   },
   options: JSON.parse(JSON.stringify(opts))
 });
-console.log('chart24t OK');
-} catch(e) { console.error('chart24t FEIL:', e); }
+document.getElementById('dbg').textContent += ' · chart24t OK';
+} catch(e) { document.getElementById('dbg').textContent += ' · chart24t FEIL:' + e.message; }
 <?php endif; ?>
 <?php if (!empty($dogn_kwh)): ?>
 new Chart(document.getElementById('chart30d'), {
