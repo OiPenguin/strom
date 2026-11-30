@@ -23,9 +23,11 @@ if (strlen($kropp_raw) >= 2 && ord($kropp_raw[0]) === 0x1f && ord($kropp_raw[1])
 }
 
 // HMAC verifiseres på JSON (etter evt. dekomprimering)
-if (!$sig || !hash_equals(hash_hmac('sha256', $json, $secret), $sig)) {
+$forventet = hash_hmac('sha256', $json, $secret);
+if (!$sig || !hash_equals($forventet, $sig)) {
     http_response_code(403);
-    exit('Ugyldig signatur');
+    // DEBUG – fjernes etter feilsøking
+    exit('Ugyldig signatur | secret=' . substr($secret,0,8) . ' | forventet=' . substr($forventet,0,16) . ' | mottatt=' . substr($sig,0,16) . ' | json_len=' . strlen($json));
 }
 
 $data = json_decode($json, true);
