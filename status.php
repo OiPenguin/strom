@@ -155,7 +155,13 @@ pre{font-size:.78rem;background:#f0f0f0;padding:10px 14px;border-radius:2px;over
 
 footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 .footer-inner{max-width:var(--max);margin:0 auto;display:flex;justify-content:space-between;font-size:.72rem;color:var(--ink-lt);font-weight:300}
-@media(max-width:700px){.status-rad{grid-template-columns:1fr;}.status-rad>*:last-child{text-align:left}}
+@media(max-width:700px){
+  .status-rad{grid-template-columns:1fr}
+  .status-rad>*:last-child{text-align:left}
+  .cron-tab th:nth-child(3),.cron-tab td:nth-child(3){display:none}
+  main{padding:20px 16px 60px}
+  .masthead{font-size:1.5rem}
+}
 </style>
 </head>
 <body>

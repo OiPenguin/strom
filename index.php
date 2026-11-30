@@ -383,6 +383,9 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 .elbil-knapp:hover{opacity:.85}
 .elbil-amp-sel{font-family:var(--sans);font-size:.85rem;padding:8px 10px;border:1px solid var(--rule);border-radius:3px;background:var(--bg);color:var(--ink)}
 
+/* Fasemåling: 3-kolonne → kollapser separat fra 4-kol nøkkeltall */
+.fase-kort-rad{grid-template-columns:repeat(3,1fr)}
+
 @media(max-width:800px){
   .kort-rad{grid-template-columns:repeat(2,1fr)}
   .chart-grid{grid-template-columns:1fr}
@@ -393,12 +396,14 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   .kort-verdi{font-size:1.6rem}
   .maned-rad{grid-template-columns:1fr 1fr}
   .maned-verdi{font-size:1.3rem}
+  .fase-kort-rad{grid-template-columns:1fr}
   main{padding:20px 16px 60px}
   .masthead{font-size:1.5rem}
   .header-dateline{display:none}
   .kost-tab thead th:nth-child(4),.kost-tab td:nth-child(4){display:none}
   .elbil-rad{grid-template-columns:1fr 1fr}
   .elbil-rad .elbil-celle:last-child{grid-column:span 2}
+  .maned-prognose{font-size:.78rem}
 }
 </style>
 </head>
@@ -502,7 +507,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <?php endif; ?>
     </div>
 
-    <div class="kort-rad" style="grid-template-columns:repeat(3,1fr);margin-bottom:12px">
+    <div class="kort-rad fase-kort-rad" style="margin-bottom:12px">
       <div class="kort">
         <div class="kort-etikett">Fase 1 (L1)</div>
         <?php if ($l1_w !== null): ?>

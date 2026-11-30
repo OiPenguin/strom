@@ -122,7 +122,13 @@ main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px
 .ingen-data{text-align:center;font-family:var(--serif);font-style:italic;color:var(--ink-lt);padding:60px 0}
 footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 .footer-inner{max-width:var(--max);margin:0 auto;display:flex;justify-content:space-between;font-size:.8rem;color:var(--ink-lt);font-weight:300}
-@media(max-width:600px){.kort-rad{grid-template-columns:repeat(2,1fr)}.kort-verdi{font-size:1.6rem}main{padding:20px 16px 60px}}
+@media(max-width:600px){
+  .kort-rad{grid-template-columns:repeat(2,1fr)}
+  .kort-verdi{font-size:1.6rem}
+  main{padding:20px 16px 60px}
+  .masthead{font-size:1.5rem}
+  .header-dateline{display:none}
+}
 </style>
 </head>
 <body>

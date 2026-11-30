@@ -216,6 +216,10 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   .fase-rad{grid-template-columns:1fr}
   .kurs-tab thead th.skjul-mobil,.kurs-tab td.skjul-mobil{display:none}
   .aktiv-test-banner.synlig{flex-direction:column;align-items:flex-start}
+  main{padding:20px 16px 60px}
+  .masthead{font-size:1.5rem}
+  .header-dateline{display:none}
+  .totalt-boks{flex-direction:column;align-items:flex-start;gap:10px}
 }
 </style>
 </head>
