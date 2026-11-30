@@ -1089,6 +1089,14 @@ window.onerror = function(msg, src, line, col, err) {
   d.textContent = 'JS-feil: ' + msg + ' (' + src + ':' + line + ')';
   document.body.prepend(d);
 };
+if (typeof Chart === 'undefined') {
+  document.addEventListener('DOMContentLoaded', function() {
+    var d = document.createElement('div');
+    d.style = 'background:#fcc;padding:8px;margin:8px 0;font-family:monospace;font-size:12px';
+    d.textContent = 'Chart.js IKKE LASTET – grafer vil ikke vises';
+    document.body.prepend(d);
+  });
+}
 const opts = {
   responsive: true,
   maintainAspectRatio: false,
