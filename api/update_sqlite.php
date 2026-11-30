@@ -117,9 +117,6 @@ if (!rename($tmp_sti, $sqlite_sti)) {
 }
 
 file_put_contents($log_sti, $log_linje . " OK antall=" . json_encode($antall) . "\n", FILE_APPEND);
-file_put_contents($maal_dir . '/marker_' . time() . '.txt', 'web-php-write-test');
-
-$sqlite_mtime = filemtime($sqlite_sti);
 
 http_response_code(200);
-echo json_encode(['ok' => true, 'antall' => $antall, 'sti' => $sqlite_sti, 'ts' => time(), 'sqlite_mtime' => $sqlite_mtime]);
+echo json_encode(['ok' => true, 'antall' => $antall]);
