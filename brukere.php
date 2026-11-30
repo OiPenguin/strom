@@ -76,10 +76,10 @@ html{font-size:16px}
 body{font-family:var(--sans);background:var(--bg);color:var(--ink);min-height:100vh;display:flex;flex-direction:column}
 .top-bar{height:3px;background:var(--topbar)}
 header{background:var(--header-bg)}
-.header-top{max-width:var(--max);margin:0 auto;padding:22px 24px 16px;display:flex;align-items:baseline;gap:16px}
+.header-top{max-width:var(--max);margin:0 auto;padding:22px 24px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
 .masthead-logo{height:56px;width:56px;vertical-align:middle;margin-right:10px}
 .masthead{font-family:var(--serif);font-size:2rem;font-weight:700;color:var(--header-ink);letter-spacing:-.03em;text-decoration:none;line-height:1}
-.portal-lenke{font-size:.78rem;color:var(--header-ink-lt);text-decoration:none}
+.portal-lenke{font-size:.72rem;color:var(--header-ink-lt);text-decoration:none;display:block;text-align:right;letter-spacing:.02em}
 .portal-lenke:hover{color:var(--header-ink)}
 .header-nav{max-width:var(--max);margin:0 auto;padding:0 24px;background:var(--header-bg);border-top:1px solid var(--header-rule);display:flex;overflow-x:auto}
 .header-nav a{font-size:.8rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--header-ink-lt);text-decoration:none;padding:9px 16px 8px;border-bottom:2px solid transparent;white-space:nowrap}
@@ -118,7 +118,7 @@ footer{border-top:1px solid var(--rule);padding:16px 24px;font-size:.72rem;color
 <header>
   <div class="header-top">
     <a class="masthead" href="/strom/"><img src="/strom/static/favicon.svg" alt="" class="masthead-logo">Strøm E12b</a>
-    <a href="/" class="portal-lenke">← Portal</a>
+    <div><a href="/" class="portal-lenke">← Portal</a></div>
   </div>
   <nav class="header-nav">
     <a href="/strom/">Strøm</a>

@@ -746,10 +746,10 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       </div>
       <p style="font-size:.78rem;color:var(--ink-lt);margin-top:12px;border-top:1px solid var(--rule-lt);padding-top:10px;line-height:1.65">
         <strong style="color:var(--ink-mid)">Kapasitetsledd</strong> er en månedlig nettleie-kostnad fra Elvia, beregnet ut fra gjennomsnittet av dine 3 høyeste enkelt-time-forbruk (kW) på 3 ulike dager i måneden.
-        <?php if (defined('KAPASITETSLEDD_TRINN')): ?>
+        <?php if (defined('KAPASITETSLEDD_TRINN')): $trinn_liste = KAPASITETSLEDD_TRINN; $siste_trinn = end($trinn_liste); ?>
         Trinnene er:
-        <?php foreach (KAPASITETSLEDD_TRINN as $tr): ?>
-          <?= number_format($tr['fra_kw'], 0) ?>–<?= number_format($tr['til_kw'], 0) ?>&nbsp;kW (<?= number_format($tr['kr'], 0, ',', '&nbsp;') ?>&nbsp;kr/mnd)<?= $tr === end(KAPASITETSLEDD_TRINN) ? '.' : ',' ?>
+        <?php foreach ($trinn_liste as $tr): ?>
+          <?= number_format($tr['fra_kw'], 0) ?>–<?= number_format($tr['til_kw'], 0) ?>&nbsp;kW (<?= number_format($tr['kr'], 0, ',', '&nbsp;') ?>&nbsp;kr/mnd)<?= $tr === $siste_trinn ? '.' : ',' ?>
         <?php endforeach; ?>
         <?php endif; ?>
         <?php if ($kapasitet_trinn && $neste_trinn): ?>
@@ -1083,11 +1083,8 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 </main>
 <footer><div class="footer-inner"><span>lak.kvisle.no / strøm</span><span>Oppdateres hvert 30. sek</span></div></footer>
 
-<div id="dbg" style="position:fixed;bottom:0;left:0;right:0;background:#1a2e1a;color:#fff;font:12px monospace;padding:6px 12px;z-index:9999">JS ikke kjørt ennå</div>
 <script>
-document.getElementById('dbg').textContent = 'Script OK · Chart=' + typeof Chart + ' · timer_kwh=<?= count($timer_kwh) ?> rader · dogn_kwh=<?= count($dogn_kwh) ?> rader';
 requestAnimationFrame(function() {
-document.getElementById('dbg').textContent += ' · rAF OK';
 const opts = {
   responsive: true,
   maintainAspectRatio: false,
@@ -1098,7 +1095,6 @@ const opts = {
   }
 };
 <?php if (!empty($minutt_watt)): ?>
-try {
 new Chart(document.getElementById('chartMinutt'), {
   type: 'line',
   data: {
@@ -1111,11 +1107,8 @@ new Chart(document.getElementById('chartMinutt'), {
     y: { ...opts.scales.y, ticks: { font:{size:10},
          callback: v => v >= 1000 ? (v/1000).toFixed(1)+'k' : v } } } }
 });
-console.log('chartMinutt OK');
-} catch(e) { console.error('chartMinutt FEIL:', e); }
 <?php endif; ?>
 <?php if (!empty($timer_kwh)): ?>
-try {
 new Chart(document.getElementById('chart24t'), {
   type: 'bar',
   data: {
@@ -1124,8 +1117,6 @@ new Chart(document.getElementById('chart24t'), {
   },
   options: JSON.parse(JSON.stringify(opts))
 });
-document.getElementById('dbg').textContent += ' · chart24t OK';
-} catch(e) { document.getElementById('dbg').textContent += ' · chart24t FEIL:' + e.message; }
 <?php endif; ?>
 <?php if (!empty($dogn_kwh)): ?>
 new Chart(document.getElementById('chart30d'), {
