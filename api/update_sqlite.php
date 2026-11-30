@@ -119,4 +119,4 @@ if (!rename($tmp_sti, $sqlite_sti)) {
 file_put_contents($log_sti, $log_linje . " OK antall=" . json_encode($antall) . "\n", FILE_APPEND);
 
 http_response_code(200);
-echo json_encode(['ok' => true, 'antall' => $antall, 'sti' => $sqlite_sti]);
+echo json_encode(['ok' => true, 'antall' => $antall, 'sti' => $sqlite_sti, 'ts' => time()]);
