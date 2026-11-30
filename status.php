@@ -31,11 +31,10 @@ $stmt_timer->execute([$dag_start_ts]);
 $timer_i_dag = (int)$stmt_timer->fetchColumn();
 
 // ── Priser ─────────────────────────────────────────────────────────────────────
-$stmt_pris = $strom_pdo->prepare('SELECT COUNT(*) FROM strom_pris WHERE ts >= ?');
-$stmt_pris->execute([$dag_start_ts]);
-$pris_i_dag_ant = (int)$stmt_pris->fetchColumn();
-
 $imorgen_start = (int)(new DateTimeImmutable('tomorrow', $tz))->getTimestamp();
+$stmt_pris = $strom_pdo->prepare('SELECT COUNT(*) FROM strom_pris WHERE ts >= ? AND ts < ?');
+$stmt_pris->execute([$dag_start_ts, $imorgen_start]);
+$pris_i_dag_ant = (int)$stmt_pris->fetchColumn();
 $pris_imorgen_ant = (int)$strom_pdo->query(
     "SELECT COUNT(*) FROM strom_pris WHERE ts >= $imorgen_start"
 )->fetchColumn();
@@ -364,7 +363,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
           <td class="<?php
             if ($sjekk_kjort_sek !== null && $sjekk_kjort_sek < 600) echo 'ok';
             elseif ($sjekk_varslet_sek !== null && $sjekk_varslet_sek < 7200) echo 'warn';
-            elseif ($sjekk_kjort_sek !== null) echo 'ok';
+            elseif ($sjekk_kjort_sek !== null) echo ($sjekk_kjort_sek < 3600 ? 'warn' : 'feil');
             else echo 'warn';
           ?>"><?php
             if ($sjekk_kjort_sek !== null && $sjekk_kjort_sek < 600) echo 'Kjører';

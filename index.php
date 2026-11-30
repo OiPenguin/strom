@@ -574,6 +574,13 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   if ($fase_rad && $fase_rad['i1'] !== null) $l1_w = round(($fase_rad['u1'] ?? 230) * $fase_rad['i1']);
   if ($fase_rad && $fase_rad['i3'] !== null) $l3_w = round(($fase_rad['u3'] ?? 230) * $fase_rad['i3']);
   if ($l1_w !== null && $l3_w !== null && $watt_naa !== null) $l2_w = max(0, $watt_naa - $l1_w - $l3_w);
+  $fase_alder_sek = $fase_rad ? (int)(time() - (int)$fase_rad['ts'] / 1000) : null;
+  $fase_gammel    = $fase_alder_sek !== null && $fase_alder_sek > 90;
+  function fase_alder_txt(int $sek): string {
+      if ($sek < 120) return $sek . ' sek siden';
+      if ($sek < 3600) return round($sek / 60) . ' min siden';
+      return round($sek / 3600, 1) . ' t siden';
+  }
   ?>
   <div class="seksjon" style="margin-bottom:24px">
     <div class="section-head">
@@ -585,37 +592,42 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
         <?= $fersk ? 'Oppdatert nå' : (($sist_sek < 3600 ? round($sist_sek/60).' min' : round($sist_sek/3600,1).' t').' siden') ?>
       </span>
       <?php endif; ?>
+      <?php if ($fase_gammel): ?>
+      <span style="font-size:.68rem;color:var(--amber)">
+        Fase-data: <?= fase_alder_txt($fase_alder_sek) ?>
+      </span>
+      <?php endif; ?>
     </div>
 
     <div class="kort-rad fase-kort-rad" style="margin-bottom:12px">
       <div class="kort">
         <div class="kort-etikett">Fase 1 (L1)</div>
         <?php if ($l1_w !== null): ?>
-          <div class="kort-verdi"><?= number_format($l1_w, 0, ',', '&nbsp;') ?><span class="kort-enhet">W</span></div>
+          <div class="kort-verdi" <?= $fase_gammel ? 'style="color:var(--amber)"' : '' ?>><?= number_format($l1_w, 0, ',', '&nbsp;') ?><span class="kort-enhet">W</span></div>
           <div class="kort-sub"><?= round($fase_rad['i1'], 1) ?> A<?= $fase_rad['u1'] ? ' · ' . round($fase_rad['u1']) . ' V' : '' ?></div>
         <?php else: ?>
           <div class="kort-verdi" style="font-size:1rem;color:var(--ink-lt);font-family:var(--sans)">Ikke tilgjengelig</div>
-          <div class="kort-sub">fra AMS-grensesnitt</div>
+          <div class="kort-sub">ingen utvidet telegram mottatt ennå</div>
         <?php endif; ?>
       </div>
       <div class="kort">
         <div class="kort-etikett">Fase 2 (L2)</div>
         <?php if ($l2_w !== null): ?>
-          <div class="kort-verdi"><?= number_format($l2_w, 0, ',', '&nbsp;') ?><span class="kort-enhet">W</span></div>
+          <div class="kort-verdi" <?= $fase_gammel ? 'style="color:var(--amber)"' : '' ?>><?= number_format($l2_w, 0, ',', '&nbsp;') ?><span class="kort-enhet">W</span></div>
           <div class="kort-sub">beregnet (total − L1 − L3)<?= $fase_rad['u2'] ? ' · ' . round($fase_rad['u2']) . ' V' : '' ?></div>
         <?php else: ?>
           <div class="kort-verdi" style="font-size:1rem;color:var(--ink-lt);font-family:var(--sans)">Ikke tilgjengelig</div>
-          <div class="kort-sub">fra AMS-grensesnitt</div>
+          <div class="kort-sub">beregnes fra L1 + L3</div>
         <?php endif; ?>
       </div>
       <div class="kort">
         <div class="kort-etikett">Fase 3 (L3)</div>
         <?php if ($l3_w !== null): ?>
-          <div class="kort-verdi"><?= number_format($l3_w, 0, ',', '&nbsp;') ?><span class="kort-enhet">W</span></div>
+          <div class="kort-verdi" <?= $fase_gammel ? 'style="color:var(--amber)"' : '' ?>><?= number_format($l3_w, 0, ',', '&nbsp;') ?><span class="kort-enhet">W</span></div>
           <div class="kort-sub"><?= round($fase_rad['i3'], 1) ?> A<?= $fase_rad['u3'] ? ' · ' . round($fase_rad['u3']) . ' V' : '' ?></div>
         <?php else: ?>
           <div class="kort-verdi" style="font-size:1rem;color:var(--ink-lt);font-family:var(--sans)">Ikke tilgjengelig</div>
-          <div class="kort-sub">fra AMS-grensesnitt</div>
+          <div class="kort-sub">ingen utvidet telegram mottatt ennå</div>
         <?php endif; ?>
       </div>
     </div>

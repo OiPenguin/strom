@@ -227,11 +227,22 @@ function live_data(PDO $strom_pdo): array
         'SELECT ts, watt, i1, i3, u1, u3 FROM strom_raa ORDER BY ts DESC LIMIT 1'
     )->fetch();
     if (!$r) return ['ts' => null, 'watt' => null];
+
+    $i1 = $r['i1'];
+    $i3 = $r['i3'];
+    if ($i1 === null) {
+        // Siste rad er et kortformat-telegram uten fasedata – bruk siste utvidede
+        $rp = $strom_pdo->query(
+            'SELECT i1, i3 FROM strom_raa WHERE i1 IS NOT NULL ORDER BY ts DESC LIMIT 1'
+        )->fetch();
+        if ($rp) { $i1 = $rp['i1']; $i3 = $rp['i3']; }
+    }
+
     return [
         'ts'   => (int)($r['ts'] / 1000),
         'watt' => (int)$r['watt'],
-        'i1'   => $r['i1'] !== null ? round((float)$r['i1'], 2) : null,
-        'i3'   => $r['i3'] !== null ? round((float)$r['i3'], 2) : null,
+        'i1'   => $i1 !== null ? round((float)$i1, 2) : null,
+        'i3'   => $i3 !== null ? round((float)$i3, 2) : null,
     ];
 }
 
