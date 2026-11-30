@@ -1084,7 +1084,12 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 <footer><div class="footer-inner"><span>lak.kvisle.no / strøm</span><span>Oppdateres hvert 30. sek</span></div></footer>
 
 <script>
+console.log('strom-script startet, Chart=', typeof Chart);
 requestAnimationFrame(function() {
+console.log('rAF fired');
+console.log('timer_kwh', <?= json_encode($timer_kwh) ?>);
+console.log('dogn_kwh', <?= json_encode($dogn_kwh) ?>);
+console.log('minutt_watt len=', <?= count($minutt_watt) ?>);
 const opts = {
   responsive: true,
   maintainAspectRatio: false,
@@ -1095,6 +1100,7 @@ const opts = {
   }
 };
 <?php if (!empty($minutt_watt)): ?>
+try {
 new Chart(document.getElementById('chartMinutt'), {
   type: 'line',
   data: {
@@ -1107,8 +1113,11 @@ new Chart(document.getElementById('chartMinutt'), {
     y: { ...opts.scales.y, ticks: { font:{size:10},
          callback: v => v >= 1000 ? (v/1000).toFixed(1)+'k' : v } } } }
 });
+console.log('chartMinutt OK');
+} catch(e) { console.error('chartMinutt FEIL:', e); }
 <?php endif; ?>
 <?php if (!empty($timer_kwh)): ?>
+try {
 new Chart(document.getElementById('chart24t'), {
   type: 'bar',
   data: {
@@ -1117,6 +1126,8 @@ new Chart(document.getElementById('chart24t'), {
   },
   options: JSON.parse(JSON.stringify(opts))
 });
+console.log('chart24t OK');
+} catch(e) { console.error('chart24t FEIL:', e); }
 <?php endif; ?>
 <?php if (!empty($dogn_kwh)): ?>
 new Chart(document.getElementById('chart30d'), {
