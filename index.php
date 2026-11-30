@@ -403,7 +403,7 @@ main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px
 .chart-grid{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-bottom:40px}
 .chart-boks{border:1px solid var(--rule);padding:20px 20px 16px}
 .chart-tittel{font-size:.78rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:16px}
-.chart-wrap{position:relative;height:220px}
+.chart-wrap{position:relative;height:220px;width:100%;display:block}
 
 /* Ingen data */
 .ingen-data{text-align:center;font-family:var(--serif);font-style:italic;color:var(--ink-lt);padding:60px 0}
