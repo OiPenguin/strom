@@ -59,8 +59,10 @@ $db->exec('DELETE FROM kurstest');
 $db->exec('DELETE FROM kurs');
 $db->exec('DELETE FROM sqlite_sequence WHERE name IN ("kurs","kurstest")');
 
-// Re-seed fra kurs_config.php
-$konf = require dirname(__DIR__) . '/includes/kurs_config.php';
+// Re-seed fra kurs_config.php (bypass opcache ved å lese fil direkte)
+$konf_sti = dirname(__DIR__) . '/includes/kurs_config.php';
+if (function_exists('opcache_invalidate')) opcache_invalidate($konf_sti, true);
+$konf = require $konf_sti;
 $ins  = $db->prepare('INSERT INTO kurs (navn, sikring, fase, merknad, aktiv, sortord) VALUES (?,?,?,?,?,?)');
 $n = 0;
 foreach ($konf as $k) {
