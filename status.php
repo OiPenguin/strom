@@ -6,6 +6,11 @@ krev_innlogging();
 $tz  = new DateTimeZone('Europe/Oslo');
 $naa = new DateTimeImmutable('now', $tz);
 
+$_dager_no = ['Monday'=>'Mandag','Tuesday'=>'Tirsdag','Wednesday'=>'Onsdag','Thursday'=>'Torsdag','Friday'=>'Fredag','Saturday'=>'Lørdag','Sunday'=>'Søndag'];
+$_mnd_no   = ['January'=>'januar','February'=>'februar','March'=>'mars','April'=>'april','May'=>'mai','June'=>'juni','July'=>'juli','August'=>'august','September'=>'september','October'=>'oktober','November'=>'november','December'=>'desember'];
+$dag_no    = $_dager_no[$naa->format('l')] ?? $naa->format('l');
+$dato_no   = $naa->format('j') . '. ' . ($_mnd_no[$naa->format('F')] ?? $naa->format('F')) . ' ' . $naa->format('Y');
+
 $is_sqlite  = $strom_pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
 $sqlite_sti = __DIR__ . '/data/strom.sqlite';
 $export_sek = is_file($sqlite_sti) ? (time() - filemtime($sqlite_sti)) : null;
@@ -122,6 +127,7 @@ header{background:var(--header-bg);border-bottom:none}
 .header-nav a:hover,.header-nav a.aktiv{color:var(--header-ink);border-color:var(--topbar)}
 .header-nav a.logout{margin-left:auto;color:var(--header-ink-lt)}
 .portal-lenke{font-size:.72rem;color:var(--header-ink-lt);text-decoration:none;display:block;text-align:right;letter-spacing:.02em}
+.header-dateline{font-size:.8rem;color:var(--header-ink-lt);letter-spacing:.06em;text-transform:uppercase;text-align:right;line-height:1.6}
 .portal-lenke:hover{color:var(--header-ink)}
 main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px}
 .section-head{display:flex;align-items:center;gap:12px;margin-bottom:20px}
@@ -170,15 +176,18 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 <header>
   <div class="header-top">
     <a class="masthead" href="/strom/"><img src="/strom/static/favicon.svg" alt="" class="masthead-logo">Strøm E12b</a>
-    <a href="/" class="portal-lenke">← Portal</a>
+    <div>
+      <a href="/" class="portal-lenke">← Portal</a>
+      <div class="header-dateline"><?= $dag_no ?><br><?= $dato_no ?></div>
+    </div>
   </div>
   <nav class="header-nav">
     <a href="/strom/">Strøm</a>
     <a href="/strom/kurs.php">Sikringer</a>
     <a href="/strom/status.php" class="aktiv">Status</a>
-    <a href="/strom/vaer.php">Vær</a>
     <a href="/strom/om.php">Om</a>
     <?php if (er_strom_admin()): ?><a href="/strom/brukere.php">Brukere</a><?php endif; ?>
+    <a href="/strom/vaer.php">Vær</a>
     <a href="/strom/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
   </nav>
 </header>

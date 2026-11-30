@@ -6,19 +6,32 @@ krev_innlogging();
 $tz  = new DateTimeZone('Europe/Oslo');
 $naa = new DateTimeImmutable('now', $tz);
 
-// Siste råmåling
+$_dager_no = ['Monday'=>'Mandag','Tuesday'=>'Tirsdag','Wednesday'=>'Onsdag','Thursday'=>'Torsdag','Friday'=>'Fredag','Saturday'=>'Lørdag','Sunday'=>'Søndag'];
+$_mnd_no   = ['January'=>'januar','February'=>'februar','March'=>'mars','April'=>'april','May'=>'mai','June'=>'juni','July'=>'juli','August'=>'august','September'=>'september','October'=>'oktober','November'=>'november','December'=>'desember'];
+$dag_no    = $_dager_no[$naa->format('l')] ?? $naa->format('l');
+$dato_no   = $naa->format('j') . '. ' . ($_mnd_no[$naa->format('F')] ?? $naa->format('F')) . ' ' . $naa->format('Y');
+
+// Siste råmåling (totalt watt – finnes i alle pakker)
 $siste = $strom_pdo->query(
-    'SELECT ts, watt, i1, i3, u1, u3 FROM strom_raa ORDER BY ts DESC LIMIT 1'
+    'SELECT ts, watt FROM strom_raa ORDER BY ts DESC LIMIT 1'
+)->fetch();
+
+// Siste råmåling MED fase-data (AMS sender dette sjeldnere)
+$siste_fase = $strom_pdo->query(
+    'SELECT ts, i1, i3, u1, u3 FROM strom_raa WHERE i1 IS NOT NULL ORDER BY ts DESC LIMIT 1'
 )->fetch();
 
 $ts_sek   = $siste ? (int)($siste['ts'] / 1000) : null;
 $alder    = $ts_sek ? (time() - $ts_sek) : null;
 $fersk    = $alder !== null && $alder < 30;
 
-$i1    = $siste && $siste['i1'] !== null  ? (float)$siste['i1']  : null;
-$i3    = $siste && $siste['i3'] !== null  ? (float)$siste['i3']  : null;
-$u1    = $siste && $siste['u1'] !== null  ? (float)$siste['u1']  : 230.0;
-$u3    = $siste && $siste['u3'] !== null  ? (float)$siste['u3']  : 230.0;
+$fase_ts_sek = $siste_fase ? (int)($siste_fase['ts'] / 1000) : null;
+$fase_alder  = $fase_ts_sek ? (time() - $fase_ts_sek) : null;
+
+$i1    = $siste_fase && $siste_fase['i1'] !== null ? (float)$siste_fase['i1']  : null;
+$i3    = $siste_fase && $siste_fase['i3'] !== null ? (float)$siste_fase['i3']  : null;
+$u1    = $siste_fase && $siste_fase['u1'] !== null ? (float)$siste_fase['u1']  : 230.0;
+$u3    = $siste_fase && $siste_fase['u3'] !== null ? (float)$siste_fase['u3']  : 230.0;
 $watt  = $siste ? (int)$siste['watt'] : null;
 
 $maks_a = defined('FUSE_AMP_PER_FASE') ? FUSE_AMP_PER_FASE : 25;
@@ -245,16 +258,16 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
     <a class="masthead" href="/strom/"><img src="/strom/static/favicon.svg" alt="" class="masthead-logo">Strøm E12b</a>
     <div>
       <a href="/" class="portal-lenke">← Portal</a>
-      <div class="header-dateline"><?=$naa->format('l')?><br><?=$naa->format('j. F Y')?></div>
+      <div class="header-dateline"><?= $dag_no ?><br><?= $dato_no ?></div>
     </div>
   </div>
   <nav class="header-nav">
     <a href="/strom/">Strøm</a>
     <a href="/strom/kurs.php" class="aktiv">Sikringer</a>
     <a href="/strom/status.php">Status</a>
-    <a href="/strom/vaer.php">Vær</a>
     <a href="/strom/om.php">Om</a>
     <?php if (er_strom_admin()): ?><a href="/strom/brukere.php">Brukere</a><?php endif; ?>
+    <a href="/strom/vaer.php">Vær</a>
     <a href="/strom/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
   </nav>
 </header>
@@ -272,6 +285,10 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       </span>
       <?php endif; ?>
     </div>
+
+    <?php if ($fase_alder !== null && $fase_alder > 60): ?>
+    <div style="font-size:.78rem;color:var(--ink-lt);margin-bottom:8px">Fase-data: <?= alder_kort($fase_alder) ?> (AMS sender sjeldnere enn totalmåling)</div>
+    <?php endif; ?>
 
     <?php if (!$siste): ?>
     <div class="ingen-data">Ingen måledata ennå</div>

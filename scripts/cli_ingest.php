@@ -96,11 +96,10 @@ if (!empty($trinn) && is_array($trinn)) {
     $strom_pdo->commit();
 }
 
-_rydd_raa_hvis_tid($strom_pdo);
-
 if (!empty($lagret_ts)) {
     aggreger_fra_til($strom_pdo, min($lagret_ts), max($lagret_ts));
 }
+_rydd_raa_hvis_tid($strom_pdo);
 
 if ($sist_ts_ms !== null) {
     $strom_pdo->prepare(

@@ -30,7 +30,7 @@ $grense_raa_ms = (time() - 2 * 86400) * 1000;   // 48 timer (ms)
 $grense_minutt = time() - 7 * 86400;
 $grense_time   = time() - 30 * 86400;
 $grense_dogn   = date('Y-m-d', time() - 365 * 86400);
-$grense_pris   = time() - 2 * 86400;
+$grense_pris   = time() - 35 * 86400;
 $grense_temp   = time() - 30 * 86400;
 
 $data = [

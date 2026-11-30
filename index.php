@@ -6,6 +6,11 @@ krev_innlogging();
 $tz  = new DateTimeZone('Europe/Oslo');
 $naa = new DateTimeImmutable('now', $tz);
 
+$_dager_no = ['Monday'=>'Mandag','Tuesday'=>'Tirsdag','Wednesday'=>'Onsdag','Thursday'=>'Torsdag','Friday'=>'Fredag','Saturday'=>'Lørdag','Sunday'=>'Søndag'];
+$_mnd_no   = ['January'=>'januar','February'=>'februar','March'=>'mars','April'=>'april','May'=>'mai','June'=>'juni','July'=>'juli','August'=>'august','September'=>'september','October'=>'oktober','November'=>'november','December'=>'desember'];
+$dag_no    = $_dager_no[$naa->format('l')] ?? $naa->format('l');
+$dato_no   = $naa->format('j') . '. ' . ($_mnd_no[$naa->format('F')] ?? $naa->format('F')) . ' ' . $naa->format('Y');
+
 // Siste råmåling
 $siste = $strom_pdo->query(
     'SELECT watt, kwh_i_dag, ts FROM strom_raa ORDER BY ts DESC LIMIT 1'
@@ -496,16 +501,16 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
     <a class="masthead" href="/strom/"><img src="/strom/static/favicon.svg" alt="" class="masthead-logo">Strøm E12b</a>
     <div>
       <a href="/" class="portal-lenke">← Portal</a>
-      <div class="header-dateline"><?=date('l')?><br><?=date('j. F Y')?></div>
+      <div class="header-dateline"><?= $dag_no ?><br><?= $dato_no ?></div>
     </div>
   </div>
   <nav class="header-nav">
     <a href="/strom/" class="aktiv">Strøm</a>
     <a href="/strom/kurs.php">Sikringer</a>
     <a href="/strom/status.php">Status</a>
-    <a href="/strom/vaer.php">Vær</a>
     <a href="/strom/om.php">Om</a>
     <?php if (er_strom_admin()): ?><a href="/strom/brukere.php">Brukere</a><?php endif; ?>
+    <a href="/strom/vaer.php">Vær</a>
     <a href="/strom/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
   </nav>
 </header>

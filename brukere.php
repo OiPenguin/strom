@@ -8,6 +8,13 @@ $db  = strom_auth_pdo();
 $feil = '';
 $ok   = '';
 
+$tz  = new DateTimeZone('Europe/Oslo');
+$naa = new DateTimeImmutable('now', $tz);
+$_dager_no = ['Monday'=>'Mandag','Tuesday'=>'Tirsdag','Wednesday'=>'Onsdag','Thursday'=>'Torsdag','Friday'=>'Fredag','Saturday'=>'Lørdag','Sunday'=>'Søndag'];
+$_mnd_no   = ['January'=>'januar','February'=>'februar','March'=>'mars','April'=>'april','May'=>'mai','June'=>'juni','July'=>'juli','August'=>'august','September'=>'september','October'=>'oktober','November'=>'november','December'=>'desember'];
+$dag_no    = $_dager_no[$naa->format('l')] ?? $naa->format('l');
+$dato_no   = $naa->format('j') . '. ' . ($_mnd_no[$naa->format('F')] ?? $naa->format('F')) . ' ' . $naa->format('Y');
+
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $handling = $_POST['handling'] ?? '';
 
@@ -81,6 +88,7 @@ header{background:var(--header-bg)}
 .masthead{font-family:var(--serif);font-size:2rem;font-weight:700;color:var(--header-ink);letter-spacing:-.03em;text-decoration:none;line-height:1}
 .portal-lenke{font-size:.72rem;color:var(--header-ink-lt);text-decoration:none;display:block;text-align:right;letter-spacing:.02em}
 .portal-lenke:hover{color:var(--header-ink)}
+.header-dateline{font-size:.8rem;color:var(--header-ink-lt);letter-spacing:.06em;text-transform:uppercase;text-align:right;line-height:1.6}
 .header-nav{max-width:var(--max);margin:0 auto;padding:0 24px;background:var(--header-bg);border-top:1px solid var(--header-rule);display:flex;overflow-x:auto}
 .header-nav a{font-size:.8rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--header-ink-lt);text-decoration:none;padding:9px 16px 8px;border-bottom:2px solid transparent;white-space:nowrap}
 .header-nav a:hover,.header-nav a.aktiv{color:var(--header-ink);border-color:var(--topbar)}
@@ -118,15 +126,18 @@ footer{border-top:1px solid var(--rule);padding:16px 24px;font-size:.72rem;color
 <header>
   <div class="header-top">
     <a class="masthead" href="/strom/"><img src="/strom/static/favicon.svg" alt="" class="masthead-logo">Strøm E12b</a>
-    <div><a href="/" class="portal-lenke">← Portal</a></div>
+    <div>
+      <a href="/" class="portal-lenke">← Portal</a>
+      <div class="header-dateline"><?= $dag_no ?><br><?= $dato_no ?></div>
+    </div>
   </div>
   <nav class="header-nav">
     <a href="/strom/">Strøm</a>
     <a href="/strom/kurs.php">Sikringer</a>
     <a href="/strom/status.php">Status</a>
-    <a href="/strom/vaer.php">Vær</a>
     <a href="/strom/om.php">Om</a>
     <a href="/strom/brukere.php" class="aktiv">Brukere</a>
+    <a href="/strom/vaer.php">Vær</a>
     <a href="/strom/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
   </nav>
 </header>
