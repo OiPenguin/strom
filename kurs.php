@@ -203,6 +203,19 @@ main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px
 .btn-grunn-arbeid,.btn-grunn-annet{border-color:#d1d5db;color:#6b7280}
 .btn-grunn-arbeid:hover,.btn-grunn-annet:hover{background:#f3f4f6}
 
+/* Rediger-panel */
+.rediger-rad{display:none;background:#f7faff}
+.rediger-rad.synlig{display:table-row}
+.rediger-celle{padding:8px 12px 12px !important}
+.rediger-form{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+.rediger-felt{display:flex;flex-direction:column;gap:3px}
+.rediger-felt label{font-size:.7rem;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-lt)}
+.rediger-felt input[type=text],.rediger-felt select{font-family:var(--sans);font-size:.85rem;padding:5px 8px;border:1px solid var(--rule);background:#fff;color:var(--ink)}
+.rediger-navn{width:220px}
+.rediger-sik{width:75px}
+.rediger-fase{width:62px}
+.rediger-merk{width:200px}
+
 .ingen-data{font-family:var(--serif);font-style:italic;color:var(--ink-lt);padding:30px 0}
 .veil-boks{font-size:.82rem;color:var(--ink-lt);border-top:1px solid var(--rule-lt);padding-top:16px;line-height:1.9;margin-top:8px}
 footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
@@ -397,6 +410,7 @@ let aktivKursId   = null;
 let liveInterval  = null;
 let statusInterval = null;
 let timerInterval = null;
+let kursData = {};
 
 // ── Hjelpere ──────────────────────────────────────────────────
 function fmtW(w) {
@@ -507,6 +521,7 @@ function byggTabell(kurser, aktivId) {
   const tbody = document.getElementById('kurs-tbody');
   tbody.innerHTML = '';
   for (const k of kurser) {
+    kursData[k.id] = k;
     const erAktiv = (aktivId && k.id == aktivKursId);
     const est = k.estimat;
     let estimatHtml;
@@ -551,6 +566,7 @@ function byggTabell(kurser, aktivId) {
              <button class="btn btn-liten btn-farlig" style="margin-left:4px"
                onclick="toggleMerkAv(${k.id})">Merk av</button>`
         }
+        <button class="historik-lenke" style="margin-left:6px" onclick="toggleRediger(${k.id})">Rediger</button>
       </td>`;
     tbody.appendChild(tr);
 
@@ -585,6 +601,45 @@ function byggTabell(kurser, aktivId) {
     histTr.style.display = 'none';
     histTr.innerHTML = '<td class="resultat-celle" colspan="6">' + byggHistorie(k.siste_tester) + '</td>';
     tbody.appendChild(histTr);
+
+    // Redigerrad (skjult)
+    const sikringer = ['B6','B10','B13','B16','B20','B25','B32','C6','C10','C13','C16','C20','C25','C32'];
+    const sikOpts = sikringer.map(s => `<option${k.sikring===s?' selected':''}>${s}</option>`).join('');
+    const redigerTr = document.createElement('tr');
+    redigerTr.id = 'rediger-rad-' + k.id;
+    redigerTr.className = 'rediger-rad';
+    redigerTr.innerHTML = `<td class="rediger-celle" colspan="6">
+      <div class="rediger-form">
+        <div class="rediger-felt">
+          <label for="red-navn-${k.id}">Navn</label>
+          <input type="text" id="red-navn-${k.id}" class="rediger-navn" value="${k.navn.replace(/"/g,'&quot;')}">
+        </div>
+        <div class="rediger-felt">
+          <label for="red-sik-${k.id}">Sikring</label>
+          <select id="red-sik-${k.id}" class="rediger-sik">${sikOpts}</select>
+        </div>
+        <div class="rediger-felt">
+          <label for="red-fase-${k.id}">Fase</label>
+          <select id="red-fase-${k.id}" class="rediger-fase">
+            <option value=""${!k.fase?' selected':''}>—</option>
+            <option value="1"${k.fase==1?' selected':''}>L1</option>
+            <option value="2"${k.fase==2?' selected':''}>L2</option>
+            <option value="3"${k.fase==3?' selected':''}>L3</option>
+          </select>
+        </div>
+        <div class="rediger-felt" style="flex:1;min-width:140px">
+          <label for="red-merk-${k.id}">Merknad</label>
+          <input type="text" id="red-merk-${k.id}" class="rediger-merk" style="width:100%" value="${(k.merknad||'').replace(/"/g,'&quot;')}">
+        </div>
+        <div class="rediger-felt" style="justify-content:flex-end">
+          <div style="display:flex;gap:6px">
+            <button class="btn btn-prim btn-liten" onclick="lagreRediger(${k.id})">Lagre</button>
+            <button class="btn btn-farlig btn-liten" onclick="toggleRediger(${k.id})">Avbryt</button>
+          </div>
+        </div>
+      </div>
+    </td>`;
+    tbody.appendChild(redigerTr);
   }
 }
 
@@ -715,6 +770,38 @@ function visResultat(kursId, res) {
 
   document.getElementById('res-innhold-' + kursId).innerHTML = html;
   setTimeout(() => rad.classList.remove('synlig'), 30000);
+}
+
+// ── Rediger kurs ─────────────────────────────────────────────
+function toggleRediger(kursId) {
+  const rad = document.getElementById('rediger-rad-' + kursId);
+  if (!rad) return;
+  if (!rad.classList.contains('synlig')) {
+    const k = kursData[kursId];
+    if (k) {
+      document.getElementById('red-navn-' + kursId).value  = k.navn || '';
+      document.getElementById('red-sik-'  + kursId).value  = k.sikring || 'B16';
+      document.getElementById('red-fase-' + kursId).value  = k.fase || '';
+      document.getElementById('red-merk-' + kursId).value  = k.merknad || '';
+    }
+  }
+  rad.classList.toggle('synlig');
+}
+async function lagreRediger(kursId) {
+  const navn = document.getElementById('red-navn-' + kursId).value.trim();
+  if (!navn) { alert('Navn kan ikke være tomt'); return; }
+  const sikring  = document.getElementById('red-sik-'  + kursId).value;
+  const faseVal  = document.getElementById('red-fase-' + kursId).value;
+  const merknad  = document.getElementById('red-merk-' + kursId).value.trim();
+  const res = await apiPost({
+    action: 'kurs_update', id: kursId,
+    navn, sikring,
+    fase: faseVal !== '' ? parseInt(faseVal) : '',
+    merknad
+  });
+  if (res.feil) { alert('Feil: ' + res.feil); return; }
+  document.getElementById('rediger-rad-' + kursId).classList.remove('synlig');
+  await lastStatus();
 }
 
 // ── Polling ───────────────────────────────────────────────────
