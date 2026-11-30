@@ -352,7 +352,6 @@ if (file_exists($elbil_sti)) {
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
 <script src="/strom/static/chart.min.js"></script>
-<!-- DBG: timer_24t=<?=count($timer_24t)?> minutt=<?=count($minutt_watt)?> dogn=<?=count($dogn_kwh)?> timer_kwh=<?=count($timer_kwh)?> sqlite=<?=file_exists(dirname(__DIR__).'/data/strom.sqlite')?'ja':'nei'?> -->
 <style>
 *,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
 :root{
