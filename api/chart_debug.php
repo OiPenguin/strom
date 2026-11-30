@@ -1,8 +1,8 @@
 <?php
 // Midlertidig diagnostikk – slett etter bruk
 // Auth: ?key=<DEPLOY_SECRET fra .env>
-$env = parse_ini_file(dirname(__DIR__) . '/.env');
-$key = $env['DEPLOY_SECRET'] ?? '';
+require_once dirname(__DIR__) . '/includes/config.php';
+$key = defined('STROM_EXPORT_SECRET') ? STROM_EXPORT_SECRET : '';
 if (!$key || ($_GET['key'] ?? '') !== $key) {
     http_response_code(403); exit('Ingen tilgang');
 }
