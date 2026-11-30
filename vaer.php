@@ -78,6 +78,7 @@ if (count($korr_points) >= 3) {
 <meta name="robots" content="noindex, nofollow">
 <meta http-equiv="refresh" content="1800">
 <title>Vær – lak.kvisle.no</title>
+<link rel="icon" type="image/svg+xml" href="/strom/static/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,700;1,400&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&display=swap" rel="stylesheet">
 <script src="/strom/static/chart.min.js"></script>
@@ -98,6 +99,7 @@ body{font-family:var(--sans);background:var(--bg);color:var(--ink);min-height:10
 .top-bar{height:3px;background:var(--topbar)}
 header{background:var(--header-bg);border-bottom:none}
 .header-top{max-width:var(--max);margin:0 auto;padding:22px 24px 16px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.masthead-logo{height:32px;width:32px;vertical-align:middle;margin-right:8px}
 .masthead{font-family:var(--serif);font-size:2rem;font-weight:700;color:var(--header-ink);letter-spacing:-.03em;text-decoration:none;line-height:1}
 .header-dateline{font-size:.8rem;color:var(--header-ink-lt);letter-spacing:.06em;text-transform:uppercase;text-align:right;line-height:1.6}
 .header-nav{max-width:var(--max);margin:0 auto;padding:0 24px;background:var(--header-bg);border-top:1px solid var(--header-rule);display:flex;overflow-x:auto}
@@ -135,7 +137,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 <div class="top-bar"></div>
 <header>
   <div class="header-top">
-    <a class="masthead" href="/strom/">Strøm E12b</a>
+    <a class="masthead" href="/strom/"><img src="/strom/static/favicon.svg" alt="" class="masthead-logo">Strøm E12b</a>
     <div>
       <a href="/" class="portal-lenke">← Portal</a>
       <div class="header-dateline"><?=$naa->format('l')?><br><?=$naa->format('j. F Y')?></div>
