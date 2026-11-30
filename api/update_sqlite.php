@@ -8,7 +8,8 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     exit('Kun POST');
 }
 
-require_once dirname(__DIR__) . '/includes/config.php';
+$config_sti = dirname(__DIR__) . '/includes/config.php';
+require_once $config_sti;
 
 $kropp_raw = file_get_contents('php://input');
 $sig       = $_SERVER['HTTP_X_EXPORT_SIG'] ?? '';
@@ -27,7 +28,7 @@ $forventet = hash_hmac('sha256', $json, $secret);
 if (!$sig || !hash_equals($forventet, $sig)) {
     http_response_code(403);
     // DEBUG – fjernes etter feilsøking
-    exit('Ugyldig signatur | secret=' . substr($secret,0,8) . ' | forventet=' . substr($forventet,0,16) . ' | mottatt=' . substr($sig,0,16) . ' | json_len=' . strlen($json));
+    exit('Ugyldig signatur | config=' . $config_sti . ' | defined=' . (defined('STROM_EXPORT_SECRET')?'ja':'nei') . ' | secret=' . substr($secret,0,8) . ' | json_len=' . strlen($json));
 }
 
 $data = json_decode($json, true);
