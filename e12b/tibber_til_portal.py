@@ -7,9 +7,9 @@ sender batcher på maks 2000 rader via SSH til cli_ingest.php hvert 5. sekund.
 Tar igjen etterslep automatisk etter nettbrudd.
 
 Konfig leses fra ~/.config/strom/env (chmod 600):
-  SSH_HOST=kuffokex@91.189.182.5
-  SSH_KEY=/home/lars/.ssh/strom_server
-  SSH_SCRIPT=/var/www/vhosts/100791.webspace.stwcp.net/lak.kvisle.no/strom/scripts/cli_ingest.php
+  SSH_HOST=<bruker>@<server-ip>
+  SSH_KEY=/path/to/ssh/key
+  SSH_SCRIPT=/path/to/strom/scripts/cli_ingest.php
   PULSE_DB=/home/lars/tibber/pulse.sqlite
   TILSTAND_FIL=/home/lars/.config/strom/sist_sendt_ts
 """

@@ -64,10 +64,16 @@ $tabeller = $is_sqlite ? [] : $strom_pdo->query(
 function alder_tekst(?int $sek): string {
     if ($sek === null) return 'aldri';
     if ($sek < 0) return 'fremtidsdata';
-    if ($sek < 60)     return $sek . ' sek siden';
-    if ($sek < 3600)   return round($sek / 60) . ' min siden';
-    if ($sek < 86400)  return round($sek / 3600, 1) . ' t siden';
-    return round($sek / 86400, 1) . ' dager siden';
+    if ($sek < 60)   return $sek . ' sek siden';
+    if ($sek < 3600) return (int)($sek / 60) . ' min siden';
+    if ($sek < 86400) {
+        $t = (int)($sek / 3600);
+        $m = (int)(($sek % 3600) / 60);
+        return $t . ' t' . ($m > 0 ? ' ' . $m . ' min' : '') . ' siden';
+    }
+    $d = (int)($sek / 86400);
+    $t = (int)(($sek % 86400) / 3600);
+    return $d . ' d' . ($t > 0 ? ' ' . $t . ' t' : '') . ' siden';
 }
 
 function status_klass(bool $ok, bool $warn = false): string {

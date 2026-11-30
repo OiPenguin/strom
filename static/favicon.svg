@@ -1,13 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <clipPath id="c"><circle cx="32" cy="32" r="32"/></clipPath>
-  </defs>
   <circle cx="32" cy="32" r="32" fill="#1a2e1a"/>
-  <g clip-path="url(#c)">
-    <path d="M32 3 L23 19 L41 19 Z" fill="#16a34a"/>
-    <path d="M23 19 L8 27 L-2 8 Z" fill="#16a34a"/>
-    <path d="M41 19 L56 27 L66 8 Z" fill="#16a34a"/>
-    <path d="M32 17 L9 33 L32 62 L55 33 Z" fill="#16a34a"/>
-    <path d="M37 8 L18 37 L30 37 L27 56 L46 27 L34 27 Z" fill="#fbbf24"/>
-  </g>
+  <polygon points="32,10 10,32 32,60 54,32" fill="#16a34a"/>
+  <polygon points="36,7 20,36 30,36 28,57 44,28 34,28" fill="#fbbf24"/>
 </svg>

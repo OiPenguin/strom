@@ -21,38 +21,104 @@ $sist_tid = $strom_pdo->query(
     "SELECT verdi FROM strom_status WHERE nokkel = 'siste_ingest_tid'"
 )->fetchColumn();
 
-// Timeverdier siste 24 timer
+// Pris/nettleie-konstanter brukes i chart-beregning (definert tidlig)
+$nettleie_per_kwh = defined('NETTLEIE_ENERGILEDD') ? (float)NETTLEIE_ENERGILEDD : 0.46;
+$stotte_terskel   = defined('STROMSTOTTE_TERSKEL')  ? (float)STROMSTOTTE_TERSKEL  : 0.73;
+
+// Timeverdier siste 24 timer (med spotpris for kostnad)
 $fra_24t = $naa->getTimestamp() - 86400;
 $stmt = $strom_pdo->prepare(
-    'SELECT ts, kwh, watt_snitt FROM strom_time WHERE ts >= ? ORDER BY ts'
+    'SELECT t.ts, t.kwh, t.watt_snitt, p.kr FROM strom_time t
+     LEFT JOIN strom_pris p ON p.ts = t.ts
+     WHERE t.ts >= ? ORDER BY t.ts'
 );
 $stmt->execute([$fra_24t]);
 $timer_24t = $stmt->fetchAll();
 
-// Siste 30 dager (inkl. utetemperatur for sekundær-akse)
+// Siste 30 dager
 $dogn_30 = array_reverse($strom_pdo->query(
-    'SELECT dato, kwh, utetemp FROM strom_dogn ORDER BY dato DESC LIMIT 30'
+    'SELECT dato, kwh FROM strom_dogn ORDER BY dato DESC LIMIT 30'
 )->fetchAll());
 
-// Chart-data
-$timer_labels = $timer_kwh = $timer_watt = [];
+// 30-dagers timer+pris for kostnad per dag og månedsoversikt
+$fra_30d_ts = $naa->getTimestamp() - 30 * 86400;
+$stm_30d = $strom_pdo->prepare(
+    'SELECT t.ts, t.kwh, p.kr FROM strom_time t
+     LEFT JOIN strom_pris p ON p.ts = t.ts
+     WHERE t.ts >= ? ORDER BY t.ts'
+);
+$stm_30d->execute([$fra_30d_ts]);
+$kost_per_dag = [];
+$maned_tp     = [];
+foreach ($stm_30d->fetchAll() as $_t30) {
+    $_dato30 = (new DateTimeImmutable('@'.(int)$_t30['ts']))->setTimezone($tz)->format('Y-m-d');
+    $_mk30   = substr($_dato30, 0, 7);
+    if (!isset($maned_tp[$_mk30])) $maned_tp[$_mk30] = ['kr'=>0.0,'tt'=>0,'tp'=>0];
+    $maned_tp[$_mk30]['tt']++;
+    if ($_t30['kr'] !== null) {
+        $_kwh30  = (float)$_t30['kwh'] / 1000.0;
+        $_p30    = (float)$_t30['kr'];
+        $_st30   = max(0.0, ($_p30 - $stotte_terskel) * 0.90);
+        $_kost30 = $_kwh30 * ($_p30 - $_st30 + $nettleie_per_kwh);
+        $kost_per_dag[$_dato30] = ($kost_per_dag[$_dato30] ?? 0.0) + $_kost30;
+        $maned_tp[$_mk30]['kr'] += $_kost30;
+        $maned_tp[$_mk30]['tp']++;
+    }
+}
+
+// Chart-data 24t
+$timer_labels = $timer_kwh = $timer_watt = $timer_kost = [];
 foreach ($timer_24t as $t) {
     $dt = (new DateTimeImmutable('@' . $t['ts']))->setTimezone($tz);
     $timer_labels[] = $dt->format('H:i');
-    $timer_kwh[]    = round((float)$t['kwh'] / 1000, 3);
-    $timer_watt[]   = (int)$t['watt_snitt'];
+    $_kwh_t = round((float)$t['kwh'] / 1000, 3);
+    $timer_kwh[]  = $_kwh_t;
+    $timer_watt[] = (int)$t['watt_snitt'];
+    if ($t['kr'] !== null) {
+        $_p_t  = (float)$t['kr'];
+        $_st_t = max(0.0, ($_p_t - $stotte_terskel) * 0.90);
+        $timer_kost[] = round($_kwh_t * ($_p_t - $_st_t + $nettleie_per_kwh), 2);
+    } else {
+        $timer_kost[] = null;
+    }
 }
 
-$dogn_labels = $dogn_kwh = $dogn_temp = [];
-$har_temp = false;
+// Chart-data 30d (kostnad erstatter temperatur)
+$dogn_labels = $dogn_kwh = $dogn_kost = [];
+$ant_dager = count($dogn_30);
 foreach ($dogn_30 as $d) {
     [$y, $m, $dag] = explode('-', $d['dato']);
     $dogn_labels[] = "$dag.$m";
     $dogn_kwh[]    = round((float)$d['kwh'] / 1000, 2);
-    $t = $d['utetemp'] !== null ? round((float)$d['utetemp'], 1) : null;
-    $dogn_temp[]   = $t;
-    if ($t !== null) $har_temp = true;
+    $dogn_kost[]   = isset($kost_per_dag[$d['dato']]) ? round($kost_per_dag[$d['dato']], 0) : null;
 }
+$har_dogn_kost = !empty(array_filter($dogn_kost, fn($v) => $v !== null));
+
+// I går – sammenligning med samme tidspunkt i dag
+$igaar_kwh_tid = null;
+if ((int)$naa->format('H') > 0) {
+    $igaar_s = $strom_pdo->prepare('SELECT SUM(kwh) FROM strom_time WHERE ts >= ? AND ts < ?');
+    $igaar_s->execute([
+        (int)(new DateTimeImmutable('yesterday 00:00:00', $tz))->getTimestamp(),
+        (int)(new DateTimeImmutable('yesterday ' . $naa->format('H') . ':00:00', $tz))->getTimestamp(),
+    ]);
+    $_igv = round((float)($igaar_s->fetchColumn() ?: 0) / 1000, 2);
+    $igaar_kwh_tid = $_igv > 0 ? $_igv : null;
+}
+
+// Månedsoversikt fra strom_dogn (opptil 365 dager)
+$_mnd_no_hist = ['01'=>'jan','02'=>'feb','03'=>'mar','04'=>'apr','05'=>'mai','06'=>'jun',
+                 '07'=>'jul','08'=>'aug','09'=>'sep','10'=>'okt','11'=>'nov','12'=>'des'];
+$maned_hist = [];
+foreach ($strom_pdo->query('SELECT dato, kwh FROM strom_dogn ORDER BY dato')->fetchAll() as $_dh) {
+    $mk = substr($_dh['dato'],0,7);
+    if (!isset($maned_hist[$mk])) $maned_hist[$mk] = [
+        'mnd_no' => ($_mnd_no_hist[substr($_dh['dato'],5,2)]??'').' '.substr($_dh['dato'],0,4),
+        'kwh'    => 0.0,
+    ];
+    $maned_hist[$mk]['kwh'] += (float)$_dh['kwh']/1000.0;
+}
+krsort($maned_hist);
 
 // Nøkkeltall
 $watt_naa  = $siste ? (int)$siste['watt'] : null;
@@ -351,7 +417,6 @@ if (file_exists($elbil_sti)) {
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="robots" content="noindex, nofollow">
-<meta http-equiv="refresh" content="30">
 <title>Strøm – lak.kvisle.no</title>
 <link rel="icon" type="image/svg+xml" href="/strom/static/favicon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -449,6 +514,9 @@ main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px
 
 footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 .footer-inner{max-width:var(--max);margin:0 auto;display:flex;justify-content:space-between;font-size:.72rem;color:var(--ink-lt);font-weight:300}
+.pause-knapp{background:none;border:1px solid var(--rule);padding:2px 8px;font-family:var(--sans);font-size:.7rem;color:var(--ink-lt);cursor:pointer;border-radius:2px;vertical-align:middle;margin-left:6px}
+.pause-knapp:hover{border-color:var(--ink-mid);color:var(--ink)}
+.pause-knapp.pauset{background:var(--amber);border-color:var(--amber);color:#fff}
 
 /* Elbil-lading */
 .elbil-boks{border:1px solid var(--rule);padding:16px 20px;margin-bottom:12px}
@@ -536,7 +604,10 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <?php if ($watt_naa !== null): ?>
       <div class="kort-verdi <?=$watt_klasse?>"><?=number_format($watt_naa, 0, ',', '&nbsp;')?><span class="kort-enhet">W</span></div>
       <?php if ($kostnad_per_time !== null): ?>
-      <div class="kort-sub"><?=number_format($kostnad_per_time, 2, ',', '&nbsp;')?> kr/t · <?=number_format($total_kr_kwh, 2, ',', '')?> kr/kWh</div>
+      <div class="kort-sub"><?=number_format($kostnad_per_time, 2, ',', '&nbsp;')?> kr/t · <?=number_format($total_kr_kwh, 2, ',', '')?> kr/kWh<?php
+        if ($spotpris !== null):
+          $_so = round($spotpris['kr'] * 100, 1); $_st = round($stotte_per_kwh * 100, 1); $_ne = round($nettleie_per_kwh * 100, 1);
+        ?><br><span style="font-size:.68rem"><?= number_format($_so,1,',','') ?>ø<?= $_st>0?' − '.number_format($_st,1,',','').'ø støtte':'' ?> + <?= number_format($_ne,1,',','') ?>ø nett</span><?php endif; ?></div>
       <?php else: ?>
       <div class="kort-sub"><?=round($watt_naa/1000, 2)?> kW</div>
       <?php endif; ?>
@@ -549,9 +620,11 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <?php if ($kwh_i_dag !== null): ?>
       <div class="kort-verdi"><?=number_format($kwh_i_dag, 2, ',', '&nbsp;')?><span class="kort-enhet">kWh</span></div>
       <?php if ($dagskostnad_total !== null): ?>
-      <div class="kort-sub">≈ <?=number_format($dagskostnad_total, 2, ',', '&nbsp;')?> kr (spot+nett)</div>
+      <div class="kort-sub">≈ <?=number_format($dagskostnad_total, 2, ',', '&nbsp;')?> kr (spot+nett)<?php if ($igaar_kwh_tid !== null): ?><br>I går kl. <?= $naa->format('H') ?>: <?= number_format($igaar_kwh_tid, 2, ',', '') ?> kWh<?php endif; ?></div>
       <?php elseif ($dagskostnad !== null): ?>
-      <div class="kort-sub">≈ <?=number_format($dagskostnad, 2, ',', '&nbsp;')?> kr nettleie</div>
+      <div class="kort-sub">≈ <?=number_format($dagskostnad, 2, ',', '&nbsp;')?> kr nettleie<?php if ($igaar_kwh_tid !== null): ?><br>I går kl. <?= $naa->format('H') ?>: <?= number_format($igaar_kwh_tid, 2, ',', '') ?> kWh<?php endif; ?></div>
+      <?php elseif ($igaar_kwh_tid !== null): ?>
+      <div class="kort-sub">I går kl. <?= $naa->format('H') ?>: <?= number_format($igaar_kwh_tid, 2, ',', '') ?> kWh</div>
       <?php endif; ?>
       <?php else: ?>
       <div class="kort-verdi" style="color:var(--ink-lt)">—</div>
@@ -664,7 +737,8 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 
   <div class="chart-grid">
     <div class="chart-boks">
-      <div class="chart-tittel">Forbruk per time – siste 24 timer (kWh)</div>
+      <?php $_har_timer_kost = !empty(array_filter($timer_kost, fn($v) => $v !== null)); ?>
+      <div class="chart-tittel">Forbruk per time – siste 24 timer (kWh<?= $_har_timer_kost ? ' · kr' : '' ?>)</div>
       <?php if (!empty($timer_kwh)): ?>
       <div class="chart-wrap"><canvas id="chart24t"></canvas></div>
       <?php else: ?>
@@ -672,7 +746,13 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <?php endif; ?>
     </div>
     <div class="chart-boks">
-      <div class="chart-tittel">Forbruk per dag – siste 30 dager (kWh<?= $har_temp ? ' · °C' : '' ?>)</div>
+      <?php
+        $_dogn_tittel = ($ant_dager < 28 && !empty($dogn_30))
+          ? (new DateTimeImmutable($dogn_30[0]['dato']))->format('j. ') . ($_mnd_no_hist[substr($dogn_30[0]['dato'],5,2)]??'') . ' – ' .
+            (new DateTimeImmutable($dogn_30[$ant_dager-1]['dato']))->format('j. ') . ($_mnd_no_hist[substr($dogn_30[$ant_dager-1]['dato'],5,2)]??'')
+          : 'siste 30 dager';
+      ?>
+      <div class="chart-tittel">Forbruk per dag – <?= $_dogn_tittel ?> (kWh<?= $har_dogn_kost ? ' · kr' : '' ?>)</div>
       <?php if (!empty($dogn_kwh)): ?>
       <div class="chart-wrap"><canvas id="chart30d"></canvas></div>
       <?php else: ?>
@@ -680,6 +760,12 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <?php endif; ?>
     </div>
   </div>
+  <?php if ($har_dogn_kost || $_har_timer_kost): ?>
+  <p style="font-size:.72rem;color:var(--ink-lt);line-height:1.6;margin-bottom:28px">
+    Kostnad inkluderer: Tibber totalpris (spotpris + el-avgift + mva), strømstøtte (90&nbsp;% av det over <?= number_format($stotte_terskel, 2, ',', '') ?>&nbsp;kr/kWh) og nettleie energiledd (<?= number_format($nettleie_per_kwh, 2, ',', '') ?>&nbsp;kr/kWh inkl.&nbsp;mva).
+    Ikke inkludert: fastledd, kapasitetsledd og eventuelle andre nettleie-komponenter.
+  </p>
+  <?php endif; ?>
 
   <?php if (!empty($timer_maned)): ?>
   <!-- ── Månedskostnad (A1) ─────────────────────────────────────── -->
@@ -793,6 +879,41 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       <?php endif; ?>
       <?php endif; ?>
     </div>
+  </div>
+  <?php endif; ?>
+
+  <?php if (!empty($maned_hist)): ?>
+  <!-- ── Månedsoversikt ─────────────────────────────────────────── -->
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Månedsoversikt</span>
+      <div class="section-rule"></div>
+    </div>
+    <table class="kost-tab">
+      <thead><tr>
+        <th>Måned</th>
+        <th style="text-align:right">kWh</th>
+        <th style="text-align:right">Kostnad (est.)</th>
+      </tr></thead>
+      <tbody>
+      <?php foreach ($maned_hist as $mk => $mh): ?>
+      <tr>
+        <td><?= htmlspecialchars($mh['mnd_no']) ?></td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums"><?= number_format($mh['kwh'], 0, ',', '&nbsp;') ?></td>
+        <td style="text-align:right;font-variant-numeric:tabular-nums">
+          <?php if (isset($maned_tp[$mk]) && $maned_tp[$mk]['kr'] > 0): ?>
+            <?= number_format($maned_tp[$mk]['kr'], 0, ',', '&nbsp;') ?>&nbsp;kr
+          <?php else: ?>
+            <span style="color:var(--ink-lt)">—</span>
+          <?php endif; ?>
+        </td>
+      </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+    <p style="font-size:.72rem;color:var(--ink-lt);margin-top:8px;line-height:1.5">
+      Kostnad: Tibber-pris, strømstøtte og nettleie energiledd. Kun siste 30 dager har prisdata tilgjengelig.
+    </p>
   </div>
   <?php endif; ?>
 
@@ -1086,7 +1207,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   <?php endif; ?>
 
 </main>
-<footer><div class="footer-inner"><span>lak.kvisle.no / strøm</span><span>Oppdateres hvert 30. sek</span></div></footer>
+<footer><div class="footer-inner"><span>lak.kvisle.no / strøm</span><span>Om <span id="nedtelling">30</span>&nbsp;sek<button class="pause-knapp" id="pauseKnapp" onclick="togglePause()">Pause</button></span></div></footer>
 
 <script>
 requestAnimationFrame(function() {
@@ -1118,9 +1239,27 @@ new Chart(document.getElementById('chart24t'), {
   type: 'bar',
   data: {
     labels: <?=json_encode($timer_labels)?>,
-    datasets: [{ data: <?=json_encode($timer_kwh)?>, backgroundColor: '#1a2e1a', borderRadius: 2 }]
+    datasets: [
+      { type:'bar', data: <?=json_encode($timer_kwh)?>, backgroundColor:'#1a2e1a', borderRadius:2, yAxisID:'y', order:2 },
+      <?php if ($_har_timer_kost): ?>
+      { type:'line', data: <?=json_encode($timer_kost)?>, borderColor:'#d97706', backgroundColor:'transparent',
+        borderWidth:1.5, pointRadius:2, pointBackgroundColor:'#d97706',
+        yAxisID:'y2', order:1, spanGaps:true }
+      <?php endif; ?>
+    ]
   },
-  options: JSON.parse(JSON.stringify(opts))
+  options: {
+    responsive:true, maintainAspectRatio:false,
+    plugins:{ legend:{display:false} },
+    scales:{
+      x: { grid:{display:false}, ticks:{font:{size:10},maxRotation:0} },
+      y: { grid:{color:'#ebebeb'}, ticks:{font:{size:10}}, beginAtZero:true, position:'left' },
+      <?php if ($_har_timer_kost): ?>
+      y2:{ position:'right', grid:{drawOnChartArea:false},
+           ticks:{font:{size:9},color:'#d97706', callback: v => v+' kr'} }
+      <?php endif; ?>
+    }
+  }
 });
 <?php endif; ?>
 <?php if (!empty($dogn_kwh)): ?>
@@ -1130,23 +1269,22 @@ new Chart(document.getElementById('chart30d'), {
     labels: <?=json_encode($dogn_labels)?>,
     datasets: [
       { type:'bar',  data: <?=json_encode($dogn_kwh)?>, backgroundColor:'#111111', borderRadius:2, yAxisID:'y', order:2 },
-      <?php if ($har_temp): ?>
-      { type:'line', data: <?=json_encode($dogn_temp)?>, borderColor:'#b5262e', backgroundColor:'transparent',
-        borderWidth:1.5, pointRadius:2, pointBackgroundColor:'#b5262e',
+      <?php if ($har_dogn_kost): ?>
+      { type:'line', data: <?=json_encode($dogn_kost)?>, borderColor:'#d97706', backgroundColor:'transparent',
+        borderWidth:1.5, pointRadius:2, pointBackgroundColor:'#d97706',
         yAxisID:'y2', order:1, spanGaps:false }
       <?php endif; ?>
     ]
   },
   options: {
-    responsive: true, maintainAspectRatio: false,
-    plugins: { legend: { display: false } },
-    scales: {
-      x:  { grid: { display: false }, ticks: { font: { size: 10 }, maxRotation: 0 } },
-      y:  { grid: { color: '#ebebeb' }, ticks: { font: { size: 10 } }, beginAtZero: true, position:'left' },
-      <?php if ($har_temp): ?>
-      y2: { position:'right', grid: { drawOnChartArea: false },
-            ticks: { font: { size: 9 }, color:'#b5262e',
-                     callback: v => v + '°' } }
+    responsive:true, maintainAspectRatio:false,
+    plugins:{ legend:{display:false} },
+    scales:{
+      x:  { grid:{display:false}, ticks:{font:{size:10},maxRotation:0} },
+      y:  { grid:{color:'#ebebeb'}, ticks:{font:{size:10}}, beginAtZero:true, position:'left' },
+      <?php if ($har_dogn_kost): ?>
+      y2: { position:'right', grid:{drawOnChartArea:false},
+            ticks:{font:{size:9},color:'#d97706', callback: v => v+' kr'} }
       <?php endif; ?>
     }
   }
@@ -1279,6 +1417,21 @@ function elbilStopp() {
     else alert(d.feil ?? 'Feil ved stopp');
   }).catch(() => alert('Nettverksfeil'));
 }
+(function() {
+  let pauset = false, sek = 30;
+  const ned = document.getElementById('nedtelling');
+  const knapp = document.getElementById('pauseKnapp');
+  window.togglePause = function() {
+    pauset = !pauset;
+    if (knapp) { knapp.textContent = pauset ? 'Fortsett' : 'Pause'; knapp.classList.toggle('pauset', pauset); }
+  };
+  setInterval(function() {
+    if (pauset) return;
+    sek--;
+    if (ned) ned.textContent = sek;
+    if (sek <= 0) location.reload();
+  }, 1000);
+})();
 </script>
 </body>
 </html>

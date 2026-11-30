@@ -4,3 +4,4 @@ _sjekk_*.php
 logs/*.log
 data/*.sqlite
 data/*.tmp
+CLAUDE.md
