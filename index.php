@@ -132,6 +132,21 @@ arsort($topp_per_dag);
 $topp3        = array_slice($topp_per_dag, 0, 3, true);
 $kapasitet_kw = count($topp3) > 0 ? round(array_sum($topp3) / count($topp3), 2) : 0.0;
 
+// Effekttrinn-graf: daglig topp sortert etter dato
+$topp3_dager = array_keys($topp3);
+$et_for_graf = $topp_per_dag;
+ksort($et_for_graf);
+$et_labels = $et_values = $et_colors = [];
+foreach ($et_for_graf as $dato => $kw) {
+    [, , $d] = explode('-', $dato);
+    $et_labels[] = (int)$d;
+    $et_values[] = round($kw, 2);
+    $et_colors[] = in_array($dato, $topp3_dager) ? '#d97706' : '#16a34a';
+}
+$et_grenser = defined('KAPASITETSLEDD_TRINN')
+    ? array_map(fn($tr) => (float)$tr['til_kw'], KAPASITETSLEDD_TRINN)
+    : [];
+
 $kapasitet_kr     = 0.0;
 $kapasitet_trinn  = null;
 $neste_trinn      = null;
@@ -607,6 +622,22 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
     </div>
     <?php endif; ?>
 
+    <?php if (!empty($et_values)): ?>
+    <div class="chart-boks" style="margin-top:20px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px;flex-wrap:wrap;gap:8px">
+        <div class="chart-tittel" style="margin-bottom:0">Effekttopp per dag – <?= ['','jan','feb','mar','apr','mai','jun','jul','aug','sep','okt','nov','des'][(int)$naa->format('n')] ?> <?= $naa->format('Y') ?></div>
+        <div style="font-size:.7rem;color:var(--ink-lt)">
+          <span style="display:inline-block;width:9px;height:9px;background:#d97706;border-radius:1px;margin-right:4px;vertical-align:middle"></span>Topp-dag&nbsp;&nbsp;
+          <span style="display:inline-block;width:9px;height:9px;background:#16a34a;border-radius:1px;margin-right:4px;vertical-align:middle"></span>Andre dager
+          <?php if ($kapasitet_kw > 0 && count($topp3) >= 2): ?>
+          &nbsp;&nbsp;<span style="display:inline-block;width:18px;height:0;border-top:2px dashed #d97706;margin-right:4px;vertical-align:middle"></span>Snitt topp-dager
+          <?php endif; ?>
+        </div>
+      </div>
+      <div class="chart-wrap" style="height:140px"><canvas id="chartEt"></canvas></div>
+    </div>
+    <?php endif; ?>
+
     <div class="maned-prognose">
       Prognose basert på <?= $dager_gatt ?> dager: <strong><?= number_format($prognose_kwh, 0, ',', '&nbsp;') ?> kWh</strong>
       og <strong><?= number_format($prognose_kr, 0, ',', '&nbsp;') ?> kr</strong> for <?= $naa->format('F') ?>.
@@ -824,6 +855,37 @@ new Chart(document.getElementById('chart30d'), {
             ticks: { font: { size: 9 }, color:'#b5262e',
                      callback: v => v + '°' } }
       <?php endif; ?>
+    }
+  }
+});
+<?php endif; ?>
+<?php if (!empty($et_values)): ?>
+new Chart(document.getElementById('chartEt'), {
+  type: 'bar',
+  data: {
+    labels: <?= json_encode($et_labels) ?>,
+    datasets: [
+      { type:'bar', data: <?= json_encode($et_values) ?>,
+        backgroundColor: <?= json_encode($et_colors) ?>, borderRadius: 2, order: 2 },
+      <?php if (count($et_values) > 1 && $kapasitet_kw > 0 && count($topp3) >= 2): ?>
+      { type:'line', data: <?= json_encode(array_fill(0, count($et_values), $kapasitet_kw)) ?>,
+        borderColor:'#d97706', borderDash:[5,3], borderWidth:1.5, pointRadius:0, fill:false, order:1 },
+      <?php endif; ?>
+      <?php foreach ($et_grenser as $grense): ?>
+      { type:'line', data: <?= json_encode(array_fill(0, count($et_values), $grense)) ?>,
+        borderColor:'rgba(170,170,170,0.5)', borderDash:[2,4], borderWidth:1, pointRadius:0, fill:false, order:1 },
+      <?php endforeach; ?>
+    ]
+  },
+  options: {
+    responsive: true, maintainAspectRatio: false,
+    plugins: { legend:{display:false},
+      tooltip:{ filter: i => i.dataset.type==='bar',
+        callbacks:{ label: ctx => ctx.parsed.y.toFixed(2).replace('.',',')+' kW' } } },
+    scales: {
+      x: { grid:{display:false}, ticks:{font:{size:9}, maxRotation:0} },
+      y: { beginAtZero:true, grid:{color:'#ebebeb'},
+           ticks:{font:{size:10}, callback: v => v+' kW'} }
     }
   }
 });

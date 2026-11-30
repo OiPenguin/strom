@@ -25,10 +25,24 @@ $strom_pdo->prepare(
      ON DUPLICATE KEY UPDATE verdi=NOW()"
 )->execute();
 
+// Konfigurerbart i config.php:
+// define('STROM_FRA_NAVN',  'E12b Strøm');
+// define('STROM_FRA_EPOST', 'lars@kvisle.no');
 function send_varsling(string $emne, string $tekst): void {
-    $headers = 'From: lak.kvisle.no <noreply@kvisle.no>' . "\r\n"
-             . 'Content-Type: text/plain; charset=UTF-8' . "\r\n";
+    $fra_navn  = defined('STROM_FRA_NAVN')  ? STROM_FRA_NAVN  : 'E12b Strøm';
+    $fra_epost = defined('STROM_FRA_EPOST') ? STROM_FRA_EPOST : STROM_VARSLING_EPOST;
+    $headers = "From: {$fra_navn} <{$fra_epost}>\r\nContent-Type: text/plain; charset=UTF-8\r\n";
     mail(STROM_VARSLING_EPOST, $emne, $tekst, $headers);
+}
+
+function norsk_maned(int $n): string {
+    return ['','januar','februar','mars','april','mai','juni',
+            'juli','august','september','oktober','november','desember'][$n] ?? '';
+}
+function norsk_dag_kort(int $ts): string {
+    $d = ['','man','tir','ons','tor','fre','lør','søn'][(int)date('N', $ts)] ?? '';
+    $m = ['','jan','feb','mar','apr','mai','jun','jul','aug','sep','okt','nov','des'][(int)date('n', $ts)] ?? '';
+    return $d . '. ' . (int)date('j', $ts) . '. ' . $m;
 }
 
 // Hent siste ingest-tidspunkt
@@ -67,16 +81,39 @@ if (defined('KAPASITETSLEDD_TRINN')) {
                         "SELECT verdi FROM strom_status WHERE nokkel = 'sist_varslet_trinn'"
                     )->fetchColumn();
                     if (!$varslet_trinn || date('Y-m-d', strtotime($varslet_trinn)) !== date('Y-m-d')) {
-                        $emne_t  = sprintf('Strøm: %.2f kW fra neste effekttrinn (%d–%d kW)',
-                                       $kw_til, (int)$trinn['fra_kw'], (int)$trinn['til_kw']);
+                        $emne_t = sprintf('Strøm: %.2f kW fra neste effekttrinn (%d–%d kW)',
+                                      $kw_til, (int)$trinn['fra_kw'], (int)$trinn['til_kw']);
+                        $dager_igjen = (int)date('t') - (int)date('j');
+                        $topp3_linjer = '';
+                        $rang = 1;
+                        foreach (array_slice($topp3_d9, 0, 3, true) as $dato => $kw_dag) {
+                            $topp3_linjer .= sprintf("  %d. %s: %.2f kW\n",
+                                $rang, norsk_dag_kort(strtotime($dato)), $kw_dag);
+                            $rang++;
+                        }
                         $tekst_t = sprintf(
-                            "Kapasitetsledd %s:\nGjeldende snitt (3 topp-dager): %.2f kW\n"
-                            . "Neste trinn ved: %d kW (avstand: %.2f kW)\n"
-                            . "Neste trinn koster %d kr/mnd (+%d kr)\n\n"
-                            . "Unngå nye toppbelastninger de neste dagene!\n",
-                            date('F Y'), $kap_kw,
+                            "Kapasitetsledd %s %d\n\n"
+                            . "Gjeldende snitt (3 topp-dager): %.2f kW\n%s\n"
+                            . "Neste trinn ved: %d kW (du er %.2f kW unna)\n"
+                            . "Neste trinn koster %d kr/mnd (+%d kr/mnd ekstra).\n"
+                            . "Det er %d dag%s igjen av måneden.\n\n"
+                            . "Hva betyr dette?\n"
+                            . "Kapasitetsledd beregnes av gjennomsnittet av dine 3 høyeste\n"
+                            . "enkelt-time-forbruk (kWh/t) på 3 ulike dager i måneden.\n"
+                            . "En ny toppdag over %d kW erstatter laveste topp-dag og\n"
+                            . "øker kapasitetsleddet med opptil %d kr/mnd.\n\n"
+                            . "Hva bør du gjøre?\n"
+                            . "– Unngå å kjøre elbil-lader, platetopp/stekeovn og varmepumpe\n"
+                            . "  samtidig de neste dagene.\n"
+                            . "– Om du lader elbil: reduser til 10 A (2,3 kW) inntil månedsskifte.\n"
+                            . "– Flytt vaskemaskin og oppvaskmaskin til tider med lavt forbruk ellers.\n"
+                            . "\nSe detaljer: https://lak.kvisle.no/strom/\n",
+                            ucfirst(norsk_maned((int)date('n'))), (int)date('Y'),
+                            $kap_kw, $topp3_linjer,
                             (int)$trinn['til_kw'], $kw_til,
-                            (int)$neste_t['kr'], (int)($neste_t['kr'] - $trinn['kr'])
+                            (int)$neste_t['kr'], (int)($neste_t['kr'] - $trinn['kr']),
+                            $dager_igjen, $dager_igjen === 1 ? '' : 'er',
+                            (int)$trinn['til_kw'], (int)($neste_t['kr'] - $trinn['kr'])
                         );
                         send_varsling($emne_t, $tekst_t);
                         $strom_pdo->prepare(
