@@ -27,13 +27,7 @@ if (strlen($kropp_raw) >= 2 && ord($kropp_raw[0]) === 0x1f && ord($kropp_raw[1])
 $forventet = hash_hmac('sha256', $json, $secret);
 if (!$sig || !hash_equals($forventet, $sig)) {
     http_response_code(403);
-    // DEBUG – fjernes etter feilsøking
-    $cfg_raw = @file_get_contents($config_sti);
-    $env_raw = @file_get_contents(dirname(__DIR__) . '/.env');
-    exit('defined=' . (defined('STROM_EXPORT_SECRET')?'ja':'nei')
-        . ' | i_fil=' . ($cfg_raw !== false && strpos($cfg_raw, 'STROM_EXPORT_SECRET') !== false ? 'ja' : 'nei')
-        . ' | cfg_len=' . ($cfg_raw !== false ? strlen($cfg_raw) : 'feil')
-        . ' | env_ok=' . ($env_raw !== false ? 'ja' : 'nei'));
+    exit('Ugyldig signatur');
 }
 
 $data = json_decode($json, true);
