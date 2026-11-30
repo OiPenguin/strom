@@ -242,6 +242,29 @@ if (file_exists($ksq_sti)) {
         ")->fetchAll() ?: [];
     } catch (\Throwable) {}
 }
+
+// Elbil-lading
+$elbil_sesjon       = null;
+$elbil_maned_kwh    = 0.0;
+$elbil_maned_antall = 0;
+$elbil_siste        = null;
+$elbil_sti = __DIR__ . '/data/elbil.sqlite';
+if (file_exists($elbil_sti)) {
+    try {
+        $edb = new PDO('sqlite:' . $elbil_sti, null, null, [
+            PDO::ATTR_ERRMODE            => PDO::ERRMODE_SILENT,
+            PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        ]);
+        $elbil_sesjon = $edb->query('SELECT * FROM lading WHERE ts_stopp IS NULL ORDER BY ts_start DESC LIMIT 1')->fetch() ?: null;
+        $em_start = mktime(0, 0, 0, (int)$naa->format('n'), 1);
+        $ems = $edb->prepare('SELECT COUNT(*) AS antall, SUM(kwh_est) AS kwh FROM lading WHERE ts_start >= ? AND ts_stopp IS NOT NULL');
+        $ems->execute([$em_start]);
+        $emr = $ems->fetch();
+        $elbil_maned_antall = (int)($emr['antall'] ?? 0);
+        $elbil_maned_kwh    = round((float)($emr['kwh'] ?? 0), 2);
+        $elbil_siste = $edb->query('SELECT * FROM lading WHERE ts_stopp IS NOT NULL ORDER BY ts_stopp DESC LIMIT 1')->fetch() ?: null;
+    } catch (\Throwable) {}
+}
 ?>
 <!DOCTYPE html>
 <html lang="no">
@@ -346,6 +369,20 @@ main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px
 footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 .footer-inner{max-width:var(--max);margin:0 auto;display:flex;justify-content:space-between;font-size:.72rem;color:var(--ink-lt);font-weight:300}
 
+/* Elbil-lading */
+.elbil-boks{border:1px solid var(--rule);padding:16px 20px;margin-bottom:12px}
+.elbil-puls{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--green);margin-right:5px;vertical-align:middle;animation:blink 1.6s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.4}}
+.elbil-rad{display:grid;grid-template-columns:repeat(3,1fr);gap:1px;background:var(--rule);border:1px solid var(--rule);margin-bottom:14px}
+.elbil-celle{background:var(--bg);padding:12px 16px}
+.elbil-etikett{font-size:.72rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:5px}
+.elbil-verdi{font-family:var(--serif);font-size:1.3rem;font-weight:700;line-height:1}
+.elbil-knapp{display:inline-flex;align-items:center;gap:6px;padding:9px 20px;border:none;border-radius:3px;font-family:var(--sans);font-size:.85rem;font-weight:500;cursor:pointer;transition:opacity .15s}
+.elbil-knapp.start{background:var(--accent);color:#fff}
+.elbil-knapp.stopp{background:var(--red);color:#fff}
+.elbil-knapp:hover{opacity:.85}
+.elbil-amp-sel{font-family:var(--sans);font-size:.85rem;padding:8px 10px;border:1px solid var(--rule);border-radius:3px;background:var(--bg);color:var(--ink)}
+
 @media(max-width:800px){
   .kort-rad{grid-template-columns:repeat(2,1fr)}
   .chart-grid{grid-template-columns:1fr}
@@ -360,6 +397,8 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   .masthead{font-size:1.5rem}
   .header-dateline{display:none}
   .kost-tab thead th:nth-child(4),.kost-tab td:nth-child(4){display:none}
+  .elbil-rad{grid-template-columns:1fr 1fr}
+  .elbil-rad .elbil-celle:last-child{grid-column:span 2}
 }
 </style>
 </head>
@@ -652,6 +691,69 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   </div>
   <?php endif; ?>
 
+  <!-- ── Elbil-lading ─────────────────────────────────────────── -->
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Elbil-lading</span>
+      <div class="section-rule"></div>
+      <span style="font-size:.72rem;color:var(--ink-lt)">Kurs 16 · C32 · estimert forbruk</span>
+    </div>
+
+    <div class="elbil-boks">
+    <?php if ($elbil_sesjon): ?>
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px">
+        <span class="elbil-puls"></span>
+        <strong>Lading pågår</strong>
+        <span style="font-size:.8rem;color:var(--ink-lt)">siden <?= date('H:i', (int)$elbil_sesjon['ts_start']) ?></span>
+      </div>
+      <div class="elbil-rad">
+        <div class="elbil-celle">
+          <div class="elbil-etikett">Varighet</div>
+          <div class="elbil-verdi" id="elbilVarighet">—</div>
+        </div>
+        <div class="elbil-celle">
+          <div class="elbil-etikett">Est. kWh</div>
+          <div class="elbil-verdi" id="elbilKwh">—</div>
+        </div>
+        <div class="elbil-celle">
+          <div class="elbil-etikett">Ampere</div>
+          <div class="elbil-verdi"><?= (int)$elbil_sesjon['ampere'] ?> A</div>
+        </div>
+      </div>
+      <button class="elbil-knapp stopp" onclick="elbilStopp()">Stopp lading</button>
+    <?php else: ?>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap">
+        <label style="font-size:.82rem;color:var(--ink-lt)" for="elbilAmp">Ampere:</label>
+        <select id="elbilAmp" class="elbil-amp-sel">
+          <option value="6">6 A (1,4 kW)</option>
+          <option value="8">8 A (1,8 kW)</option>
+          <option value="10">10 A (2,3 kW)</option>
+          <option value="16" selected>16 A (3,7 kW)</option>
+          <option value="32">32 A (7,4 kW)</option>
+        </select>
+        <button class="elbil-knapp start" onclick="elbilStart()">Start lading</button>
+      </div>
+      <?php if ($elbil_siste): ?>
+      <div style="font-size:.8rem;color:var(--ink-lt);line-height:1.8;border-top:1px solid var(--rule-lt);padding-top:10px">
+        Sist ladet: <?= date('d.m.Y H:i', (int)$elbil_siste['ts_start']) ?>–<?= date('H:i', (int)$elbil_siste['ts_stopp']) ?>
+        · <?= (int)$elbil_siste['ampere'] ?> A
+        · <?= number_format((float)$elbil_siste['kwh_est'], 2, ',', '') ?> kWh
+      </div>
+      <?php endif; ?>
+    <?php endif; ?>
+    </div>
+
+    <?php if ($elbil_maned_antall > 0 || $elbil_sesjon): ?>
+    <div style="display:flex;gap:24px;flex-wrap:wrap;font-size:.82rem;color:var(--ink-lt)">
+      <span>Denne måneden: <strong style="color:var(--ink)"><?= $elbil_maned_antall ?> økt<?= $elbil_maned_antall != 1 ? 'er' : '' ?></strong></span>
+      <span>Totalt: <strong style="color:var(--ink)"><?= number_format($elbil_maned_kwh, 1, ',', '') ?> kWh</strong></span>
+      <?php if ($total_kr_kwh && $elbil_maned_kwh > 0): ?>
+      <span>Kostnad: <strong style="color:var(--ink)">≈ <?= number_format($elbil_maned_kwh * $total_kr_kwh, 0, ',', '&nbsp;') ?> kr</strong></span>
+      <?php endif; ?>
+    </div>
+    <?php endif; ?>
+  </div>
+
   <?php
   $kurs_med_estimat = array_filter($kurs_estimater, fn($k) => $k['estimat_w'] > 0);
   if (!empty($kurs_med_estimat)):
@@ -904,6 +1006,45 @@ new Chart(document.getElementById('chartImorgen'), {
     y: { ...opts.scales.y, ticks: { font:{size:9}, callback: v => v+' ø' } } } }
 });
 <?php endif; ?>
+<?php if ($elbil_sesjon): ?>
+(function() {
+  const tsStart = <?= (int)$elbil_sesjon['ts_start'] ?>;
+  const ampere  = <?= (int)$elbil_sesjon['ampere'] ?>;
+  function oppdater() {
+    const sek = Math.floor(Date.now() / 1000) - tsStart;
+    const min = Math.floor(sek / 60);
+    const kwh = ampere * 230 * (sek / 3600) / 1000;
+    const ev = document.getElementById('elbilVarighet');
+    const ek = document.getElementById('elbilKwh');
+    if (ev) ev.textContent = min >= 60 ? Math.floor(min/60)+'t '+(min%60)+'m' : min+'m';
+    if (ek) ek.textContent = kwh.toFixed(2).replace('.',',') + ' kWh';
+  }
+  oppdater();
+  setInterval(oppdater, 15000);
+})();
+<?php endif; ?>
+function elbilStart() {
+  const amp = document.getElementById('elbilAmp')?.value ?? 16;
+  fetch('/strom/api/elbil.php', {
+    method: 'POST',
+    headers: {'Content-Type':'application/x-www-form-urlencoded'},
+    body: 'action=start&ampere=' + encodeURIComponent(amp)
+  }).then(r => r.json()).then(d => {
+    if (d.ok) location.reload();
+    else alert(d.feil ?? 'Feil ved start');
+  }).catch(() => alert('Nettverksfeil'));
+}
+function elbilStopp() {
+  if (!confirm('Stopp ladings-økt og lagre estimat?')) return;
+  fetch('/strom/api/elbil.php', {
+    method: 'POST',
+    headers: {'Content-Type':'application/x-www-form-urlencoded'},
+    body: 'action=stopp'
+  }).then(r => r.json()).then(d => {
+    if (d.ok) location.reload();
+    else alert(d.feil ?? 'Feil ved stopp');
+  }).catch(() => alert('Nettverksfeil'));
+}
 </script>
 </body>
 </html>
