@@ -252,6 +252,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
     <a href="/strom/status.php">Status</a>
     <a href="/strom/vaer.php">Vær</a>
     <a href="/strom/om.php">Om</a>
+    <?php if (er_strom_admin()): ?><a href="/strom/brukere.php">Brukere</a><?php endif; ?>
     <a href="/strom/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
   </nav>
 </header>
@@ -404,6 +405,7 @@ new Chart(document.getElementById('chartKurs'), {
 
 <script>
 const API = '/strom/api/kurstest.php';
+const erAdmin = <?= er_strom_admin() ? 'true' : 'false' ?>;
 let aktivTestId   = null;
 let aktivStartTs  = null;
 let aktivKursId   = null;
@@ -566,7 +568,7 @@ function byggTabell(kurser, aktivId) {
              <button class="btn btn-liten btn-farlig" style="margin-left:4px"
                onclick="toggleMerkAv(${k.id})">Merk av</button>`
         }
-        <button class="historik-lenke" style="margin-left:6px" onclick="toggleRediger(${k.id})">Rediger</button>
+        ${erAdmin ? `<button class="historik-lenke" style="margin-left:6px" onclick="toggleRediger(${k.id})">Rediger</button>` : ''}
       </td>`;
     tbody.appendChild(tr);
 

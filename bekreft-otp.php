@@ -13,12 +13,13 @@ $feil  = '';
 $neste = preg_replace('/[^a-zA-Z0-9\/_\-\.%?=&]/', '', $_GET['neste'] ?? $_SESSION['strom_otp_neste'] ?? '/strom/');
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $kode     = trim($_POST['otp_kode'] ?? '');
-    $husk_meg = !empty($_POST['husk_meg']);
+    $kode      = trim($_POST['otp_kode'] ?? '');
+    $husk_meg  = !empty($_POST['husk_meg']);
+    $bruker_id = (int)($_SESSION['strom_otp_bruker_id'] ?? 0);
 
-    if (strom_otp_verifiser($kode)) {
-        unset($_SESSION['strom_otp_neste']);
-        strom_logg_inn($husk_meg);
+    if ($bruker_id && strom_otp_verifiser($kode, $bruker_id)) {
+        unset($_SESSION['strom_otp_neste'], $_SESSION['strom_otp_bruker_id']);
+        strom_logg_inn($bruker_id, $husk_meg);
         header('Location: ' . $neste);
         exit;
     } else {

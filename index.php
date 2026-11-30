@@ -503,6 +503,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
     <a href="/strom/status.php">Status</a>
     <a href="/strom/vaer.php">Vær</a>
     <a href="/strom/om.php">Om</a>
+    <?php if (er_strom_admin()): ?><a href="/strom/brukere.php">Brukere</a><?php endif; ?>
     <a href="/strom/logg-ut.php" class="logout">Logg ut (<?=htmlspecialchars($_SESSION['bruker_navn'] ?? '')?>)</a>
   </nav>
 </header>

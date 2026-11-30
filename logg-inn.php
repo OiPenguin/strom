@@ -15,15 +15,15 @@ $neste   = preg_replace('/[^a-zA-Z0-9\/_\-\.%?=&]/', '', $_GET['neste'] ?? '/str
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $epost = strtolower(trim($_POST['epost'] ?? ''));
-    $admin = strtolower(trim(defined('STROM_VARSLING_EPOST') ? STROM_VARSLING_EPOST : ''));
     if ($epost === '' || !filter_var($epost, FILTER_VALIDATE_EMAIL)) {
         $feil = 'Skriv inn en gyldig e-postadresse.';
     } else {
-        // Vis alltid suksessmelding – avslør ikke om e-post er registrert
-        if ($epost === $admin) {
-            strom_otp_lag();
-            $_SESSION['strom_otp_neste'] = $neste;
+        strom_otp_lag($epost);
+        $bruker_id = strom_bruker_id_fra_epost($epost);
+        if ($bruker_id) {
+            $_SESSION['strom_otp_bruker_id'] = $bruker_id;
         }
+        $_SESSION['strom_otp_neste'] = $neste;
         $sendt = true;
     }
 }

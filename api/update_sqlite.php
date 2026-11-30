@@ -106,10 +106,17 @@ foreach (['strom_raa', 'strom_minutt', 'strom_time', 'strom_dogn',
 
 unset($sq);
 
+$log_sti  = dirname(__DIR__) . '/logs/update_sqlite.log';
+$log_linje = date('Y-m-d H:i:s') . " tmp=$tmp_sti sqlite=$sqlite_sti\n";
+
 if (!rename($tmp_sti, $sqlite_sti)) {
+    $err = error_get_last();
+    file_put_contents($log_sti, $log_linje . " RENAME FEILET: " . ($err['message'] ?? 'ukjent') . "\n", FILE_APPEND);
     http_response_code(500);
     exit('Rename feilet');
 }
+
+file_put_contents($log_sti, $log_linje . " OK antall=" . json_encode($antall) . "\n", FILE_APPEND);
 
 http_response_code(200);
 echo json_encode(['ok' => true, 'antall' => $antall]);

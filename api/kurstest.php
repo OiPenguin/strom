@@ -38,6 +38,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 $inn = json_decode(file_get_contents('php://input'), true) ?: $_POST;
 $action = $inn['action'] ?? $action;
 
+$admin_actions = ['kurs_add', 'kurs_update', 'kurs_delete'];
+if (in_array($action, $admin_actions) && !er_strom_admin()) {
+    http_response_code(403);
+    echo json_encode(['feil' => 'Ingen tilgang – krever admin.']);
+    exit;
+}
+
 switch ($action) {
     case 'kurs_add':
         echo json_encode(kurs_add($ksq, $inn));
