@@ -4,7 +4,13 @@
 
 require_once __DIR__ . '/config.php';
 
-// Portaldatabase ($pdo) – for lak_brukere og auth.
+// Strom-auth definerer session_start_sikker(), er_innlogget() og krev_innlogging()
+// med strom-spesifikk redirect — lastes FØR portal-auth slik at portal-auth
+// ikke overskriver funksjonene med portal-redirect.
+require_once __DIR__ . '/strom_auth.php';
+
+// Portal-auth lastes bare om session_start_sikker ikke allerede er definert
+// (dvs. bare fra CLI-scripts som ikke har lastet strom_auth.php).
 if (!function_exists('session_start_sikker')) {
     require_once dirname(dirname(__DIR__)) . '/_auth/funksjoner.php';
 }
