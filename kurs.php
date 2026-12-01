@@ -233,6 +233,10 @@ main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px
 
 .ingen-data{font-family:var(--serif);font-style:italic;color:var(--ink-lt);padding:30px 0}
 .veil-boks{font-size:.82rem;color:var(--ink-lt);border-top:1px solid var(--rule-lt);padding-top:16px;line-height:1.9;margin-top:8px}
+.sortbar{cursor:pointer;user-select:none}
+.sortbar:hover{color:var(--ink)}
+.sort-pil{font-size:.75em;margin-left:2px;opacity:.4}
+.aktiv-sort .sort-pil{opacity:1}
 footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 .footer-inner{max-width:var(--max);margin:0 auto;display:flex;justify-content:space-between;font-size:.72rem;color:var(--ink-lt);font-weight:300}
 
@@ -374,12 +378,13 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
     <table class="kurs-tab" id="kurs-tab" style="display:none">
       <thead>
         <tr>
-          <th style="width:40%">Kurs</th>
-          <th class="skjul-mobil" style="width:8%">Fase</th>
-          <th class="skjul-mobil" style="width:8%">Sikring</th>
-          <th style="width:22%">Estimat</th>
-          <th style="width:8%" class="skjul-mobil">Tester</th>
-          <th style="width:14%"></th>
+          <th class="sortbar aktiv-sort" data-kol="nr" onclick="sorterTabell('nr')" style="width:4%;text-align:right;padding-right:8px">Nr<span class="sort-pil">↑</span></th>
+          <th style="width:36%">Kurs</th>
+          <th class="skjul-mobil sortbar" data-kol="fase" onclick="sorterTabell('fase')" style="width:8%">Fase<span class="sort-pil"></span></th>
+          <th class="skjul-mobil sortbar" data-kol="sikring" onclick="sorterTabell('sikring')" style="width:8%">Sikring<span class="sort-pil"></span></th>
+          <th class="sortbar" data-kol="estimat" onclick="sorterTabell('estimat')" style="width:18%">Estimat<span class="sort-pil"></span></th>
+          <th class="skjul-mobil sortbar" data-kol="tester" onclick="sorterTabell('tester')" style="width:8%">Tester<span class="sort-pil"></span></th>
+          <th style="width:18%"></th>
         </tr>
       </thead>
       <tbody id="kurs-tbody">
@@ -432,6 +437,37 @@ let liveInterval  = null;
 let statusInterval = null;
 let timerInterval = null;
 let kursData = {};
+let alleKurser = [];
+let sortering = {kol: 'nr', asc: true};
+
+function sorterKurser(kurser) {
+  return [...kurser].sort((a, b) => {
+    let va, vb;
+    switch (sortering.kol) {
+      case 'nr':      va = a.nr ?? 999;                       vb = b.nr ?? 999;                       break;
+      case 'fase':    va = a.fase ?? 9;                       vb = b.fase ?? 9;                       break;
+      case 'sikring': va = a.sikring ?? '';                   vb = b.sikring ?? '';                   break;
+      case 'estimat': va = a.estimat?.estimat_w ?? -1;        vb = b.estimat?.estimat_w ?? -1;        break;
+      case 'tester':  va = a.siste_tester?.length ?? 0;       vb = b.siste_tester?.length ?? 0;       break;
+      default:        va = a.nr ?? 999;                       vb = b.nr ?? 999;
+    }
+    if (typeof va === 'string') return sortering.asc ? va.localeCompare(vb,'no') : vb.localeCompare(va,'no');
+    const diff = sortering.asc ? va - vb : vb - va;
+    return diff !== 0 ? diff : (a.nr ?? 999) - (b.nr ?? 999);
+  });
+}
+
+function sorterTabell(kol) {
+  if (sortering.kol === kol) sortering.asc = !sortering.asc;
+  else { sortering.kol = kol; sortering.asc = kol !== 'estimat' && kol !== 'tester'; }
+  document.querySelectorAll('.sortbar').forEach(th => {
+    const aktiv = th.dataset.kol === sortering.kol;
+    th.classList.toggle('aktiv-sort', aktiv);
+    const pil = th.querySelector('.sort-pil');
+    if (pil) pil.textContent = aktiv ? (sortering.asc ? '↑' : '↓') : '';
+  });
+  byggTabell(alleKurser, aktivKursId);
+}
 
 // ── Hjelpere ──────────────────────────────────────────────────
 function fmtW(w) {
@@ -539,9 +575,10 @@ function visBanner(test) {
 
 // ── Bygg kurstabell ───────────────────────────────────────────
 function byggTabell(kurser, aktivId) {
+  alleKurser = kurser;
   const tbody = document.getElementById('kurs-tbody');
   tbody.innerHTML = '';
-  for (const k of kurser) {
+  for (const k of sorterKurser(kurser)) {
     kursData[k.id] = k;
     const erAktiv = (aktivId && k.id == aktivKursId);
     const est = k.estimat;
@@ -562,6 +599,7 @@ function byggTabell(kurser, aktivId) {
     tr.id = 'rad-' + k.id;
     tr.style.opacity = erAv ? '0.75' : '1';
     tr.innerHTML = `
+      <td style="text-align:right;padding-right:8px;font-size:.8rem;color:var(--ink-lt);font-variant-numeric:tabular-nums">${k.nr ?? ''}</td>
       <td>
         <div style="display:flex;align-items:flex-start;gap:0">
           ${statusDot(k)}
@@ -595,7 +633,7 @@ function byggTabell(kurser, aktivId) {
     const resTr = document.createElement('tr');
     resTr.id = 'res-rad-' + k.id;
     resTr.className = 'resultat-rad';
-    resTr.innerHTML = '<td class="resultat-celle" colspan="6"><div class="resultat-innhold" id="res-innhold-' + k.id + '"></div></td>';
+    resTr.innerHTML = '<td class="resultat-celle" colspan="7"><div class="resultat-innhold" id="res-innhold-' + k.id + '"></div></td>';
     tbody.appendChild(resTr);
 
     // Merk av-panel (skjult, bare for kurser som er på)
@@ -603,7 +641,7 @@ function byggTabell(kurser, aktivId) {
       const merkTr = document.createElement('tr');
       merkTr.id = 'merkav-rad-' + k.id;
       merkTr.className = 'merkav-rad';
-      merkTr.innerHTML = `<td class="merkav-celle" colspan="6">
+      merkTr.innerHTML = `<td class="merkav-celle" colspan="7">
         <div class="merkav-innhold">
           <span class="merkav-label">Årsak til utkobling:</span>
           <button class="btn-grunn btn-grunn-feil"    onclick="bekreftAv(${k.id},'feil')">Feil/defekt</button>
@@ -620,7 +658,7 @@ function byggTabell(kurser, aktivId) {
     const histTr = document.createElement('tr');
     histTr.id = 'hist-rad-' + k.id;
     histTr.style.display = 'none';
-    histTr.innerHTML = '<td class="resultat-celle" colspan="6">' + byggHistorie(k.siste_tester) + '</td>';
+    histTr.innerHTML = '<td class="resultat-celle" colspan="7">' + byggHistorie(k.siste_tester) + '</td>';
     tbody.appendChild(histTr);
 
     // Redigerrad (skjult)
@@ -629,7 +667,7 @@ function byggTabell(kurser, aktivId) {
     const redigerTr = document.createElement('tr');
     redigerTr.id = 'rediger-rad-' + k.id;
     redigerTr.className = 'rediger-rad';
-    redigerTr.innerHTML = `<td class="rediger-celle" colspan="6">
+    redigerTr.innerHTML = `<td class="rediger-celle" colspan="7">
       <div class="rediger-form">
         <div class="rediger-felt">
           <label for="red-navn-${k.id}">Navn</label>
