@@ -62,9 +62,10 @@ CREATE TABLE IF NOT EXISTS `strom_trinn` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS `strom_pris` (
-  `ts`    INT UNSIGNED  NOT NULL,
-  `kr`    FLOAT         NOT NULL,
-  `nivaa` VARCHAR(20)   NULL,
+  `ts`        INT UNSIGNED  NOT NULL,
+  `kr`        FLOAT         NOT NULL,
+  `nivaa`     VARCHAR(20)   NULL,
+  `energy_kr` FLOAT         NULL,
   PRIMARY KEY (`ts`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

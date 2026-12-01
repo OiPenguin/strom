@@ -37,8 +37,8 @@ $sporring = <<<'GQL'
       id
       currentSubscription {
         priceInfo {
-          today    { total startsAt level }
-          tomorrow { total startsAt level }
+          today    { total energy startsAt level }
+          tomorrow { total energy startsAt level }
         }
       }
     }
@@ -81,14 +81,19 @@ if (empty($alle)) {
 }
 
 $ins   = $strom_pdo->prepare(
-    'INSERT INTO strom_pris (ts, kr, nivaa) VALUES (:ts, :kr, :nivaa)
-     ON DUPLICATE KEY UPDATE kr=VALUES(kr), nivaa=VALUES(nivaa)'
+    'INSERT INTO strom_pris (ts, kr, nivaa, energy_kr) VALUES (:ts, :kr, :nivaa, :energy_kr)
+     ON DUPLICATE KEY UPDATE kr=VALUES(kr), nivaa=VALUES(nivaa), energy_kr=VALUES(energy_kr)'
 );
 $antall = 0;
 foreach ($alle as $p) {
     if (!isset($p['total'], $p['startsAt'])) continue;
     $ts = (int)(new DateTimeImmutable($p['startsAt']))->getTimestamp();
-    $ins->execute([':ts' => $ts, ':kr' => (float)$p['total'], ':nivaa' => $p['level'] ?? null]);
+    $ins->execute([
+        ':ts'        => $ts,
+        ':kr'        => (float)$p['total'],
+        ':nivaa'     => $p['level'] ?? null,
+        ':energy_kr' => isset($p['energy']) ? (float)$p['energy'] : null,
+    ]);
     $antall++;
 }
 

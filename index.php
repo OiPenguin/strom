@@ -28,7 +28,7 @@ $stotte_terskel   = defined('STROMSTOTTE_TERSKEL')  ? (float)STROMSTOTTE_TERSKEL
 // Timeverdier siste 24 timer (med spotpris for kostnad)
 $fra_24t = $naa->getTimestamp() - 86400;
 $stmt = $strom_pdo->prepare(
-    'SELECT t.ts, t.kwh, t.watt_snitt, p.kr FROM strom_time t
+    'SELECT t.ts, t.kwh, t.watt_snitt, p.kr, p.energy_kr FROM strom_time t
      LEFT JOIN strom_pris p ON p.ts = t.ts
      WHERE t.ts >= ? ORDER BY t.ts'
 );
@@ -43,7 +43,7 @@ $dogn_30 = array_reverse($strom_pdo->query(
 // 30-dagers timer+pris for kostnad per dag og månedsoversikt
 $fra_30d_ts = $naa->getTimestamp() - 30 * 86400;
 $stm_30d = $strom_pdo->prepare(
-    'SELECT t.ts, t.kwh, p.kr FROM strom_time t
+    'SELECT t.ts, t.kwh, p.kr, p.energy_kr FROM strom_time t
      LEFT JOIN strom_pris p ON p.ts = t.ts
      WHERE t.ts >= ? ORDER BY t.ts'
 );
@@ -55,10 +55,11 @@ foreach ($stm_30d->fetchAll() as $_t30) {
     $_mk30   = substr($_dato30, 0, 7);
     if (!isset($maned_tp[$_mk30])) $maned_tp[$_mk30] = ['kr'=>0.0,'tt'=>0,'tp'=>0];
     $maned_tp[$_mk30]['tt']++;
-    if ($_t30['kr'] !== null) {
+    if ($_t30['kr'] !== null && $_t30['energy_kr'] !== null) {
         $_kwh30  = (float)$_t30['kwh'] / 1000.0;
         $_p30    = (float)$_t30['kr'];
-        $_st30   = max(0.0, ($_p30 - $stotte_terskel) * 0.90);
+        $_e30    = (float)$_t30['energy_kr'];
+        $_st30   = max(0.0, ($_e30 - $stotte_terskel) * 0.90);
         $_kost30 = $_kwh30 * ($_p30 - $_st30 + $nettleie_per_kwh);
         $kost_per_dag[$_dato30] = ($kost_per_dag[$_dato30] ?? 0.0) + $_kost30;
         $maned_tp[$_mk30]['kr'] += $_kost30;
@@ -74,9 +75,10 @@ foreach ($timer_24t as $t) {
     $_kwh_t = round((float)$t['kwh'] / 1000, 3);
     $timer_kwh[]  = $_kwh_t;
     $timer_watt[] = (int)$t['watt_snitt'];
-    if ($t['kr'] !== null) {
+    if ($t['kr'] !== null && $t['energy_kr'] !== null) {
         $_p_t  = (float)$t['kr'];
-        $_st_t = max(0.0, ($_p_t - $stotte_terskel) * 0.90);
+        $_e_t  = (float)$t['energy_kr'];
+        $_st_t = max(0.0, ($_e_t - $stotte_terskel) * 0.90);
         $timer_kost[] = round($_kwh_t * ($_p_t - $_st_t + $nettleie_per_kwh), 2);
     } else {
         $timer_kost[] = null;
@@ -134,13 +136,15 @@ $dagskostnad = $kwh_i_dag !== null ? round($kwh_i_dag * $nettleie_per_kwh, 2) : 
 
 // Spotpris for inneværende time (fra strom_pris, om cron_pris har kjørt)
 $time_ts = (int)floor(time() / 3600) * 3600;
-$pris_rad = $strom_pdo->prepare('SELECT kr, nivaa FROM strom_pris WHERE ts = ?');
+$pris_rad = $strom_pdo->prepare('SELECT kr, nivaa, energy_kr FROM strom_pris WHERE ts = ?');
 $pris_rad->execute([$time_ts]);
 $spotpris = $pris_rad->fetch() ?: null;
 
-// Strømstøtte: staten dekker 90% av det over terskel (konfigurerbart i config.php)
+// Strømstøtte: staten dekker 90% av det over terskel – terskel gjelder spotpris (energy_kr)
 $stotte_terskel  = defined('STROMSTOTTE_TERSKEL') ? STROMSTOTTE_TERSKEL : 0.73;
-$stotte_per_kwh  = $spotpris ? max(0, ($spotpris['kr'] - $stotte_terskel) * 0.90) : 0;
+$stotte_per_kwh  = ($spotpris && $spotpris['energy_kr'] !== null)
+    ? max(0, ((float)$spotpris['energy_kr'] - $stotte_terskel) * 0.90)
+    : 0;
 $netto_spot      = $spotpris ? $spotpris['kr'] - $stotte_per_kwh : null;
 $total_kr_kwh    = $netto_spot !== null ? round($netto_spot + $nettleie_per_kwh, 4) : null;
 $kostnad_per_time = ($total_kr_kwh && $watt_naa !== null)
@@ -169,7 +173,7 @@ $forrige_stmt->execute([$forrige_start, $forrige_slutt]);
 $forrige_kwh = round((float)($forrige_stmt->fetchColumn() ?: 0) / 1000, 1);
 
 $timer_maned = $strom_pdo->query(
-    "SELECT t.ts, t.kwh, p.kr
+    "SELECT t.ts, t.kwh, p.kr, p.energy_kr
      FROM strom_time t
      LEFT JOIN strom_pris p ON p.ts = t.ts
      WHERE t.ts >= {$maned_start}
@@ -188,9 +192,10 @@ foreach ($timer_maned as $t) {
     if (!isset($topp_per_dag[$dato]) || $kwh > $topp_per_dag[$dato]) {
         $topp_per_dag[$dato] = $kwh;
     }
-    if ($t['kr'] !== null) {
+    if ($t['kr'] !== null && $t['energy_kr'] !== null) {
         $pris   = (float)$t['kr'];
-        $stotte = max(0.0, ($pris - $stotte_terskel) * 0.90);
+        $energy = (float)$t['energy_kr'];
+        $stotte = max(0.0, ($energy - $stotte_terskel) * 0.90);
         $stotte_kr  += $kwh * $stotte;
         $energi_kr  += $kwh * ($pris - $stotte);
     }
