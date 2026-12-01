@@ -264,7 +264,7 @@ function hent_status(PDO $ksq, PDO $strom_pdo): array
     )->fetch() ?: null;
 
     $kursliste = $ksq->query(
-        'SELECT * FROM kurs WHERE aktiv = 1 ORDER BY sortord, id'
+        'SELECT *, sortord AS nr FROM kurs WHERE aktiv = 1 ORDER BY sortord, id'
     )->fetchAll();
 
     foreach ($kursliste as &$k) {
@@ -446,8 +446,7 @@ function analyser_test(PDO $ksq, PDO $strom_pdo, int $test_id, int $ts_av, int $
         $kvalitet  = ($diff_rel < 0.20 && $n_ok) ? 'god' : 'usikker';
     } else {
         $estimat_w = max(0, $fall_w);
-        $n_ok      = count($basis_rader) >= 3 && count($av_rader) >= 2;
-        $kvalitet  = ($n_ok && $fall_w > 0) ? 'usikker' : 'feilet';
+        $kvalitet  = ($fall_w > 30 && count($basis_rader) >= 2 && count($av_rader) >= 1) ? 'usikker' : 'feilet';
     }
 
     if ($estimat_w <= 0) { $estimat_w = 0; $kvalitet = 'feilet'; }
