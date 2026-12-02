@@ -25,14 +25,41 @@ $sist_tid = $strom_pdo->query(
 $nettleie_per_kwh = defined('NETTLEIE_ENERGILEDD') ? (float)NETTLEIE_ENERGILEDD : 0.46;
 $stotte_terskel   = defined('STROMSTOTTE_TERSKEL')  ? (float)STROMSTOTTE_TERSKEL  : 0.73;
 
-// Timeverdier siste 24 timer (med spotpris for kostnad)
-$fra_24t = $naa->getTimestamp() - 86400;
-$stmt = $strom_pdo->prepare(
-    'SELECT t.ts, t.kwh, t.watt_snitt, p.kr, p.energy_kr FROM strom_time t
-     LEFT JOIN strom_pris p ON p.ts = t.ts
-     WHERE t.ts >= ? ORDER BY t.ts'
-);
-$stmt->execute([$fra_24t]);
+// Dag-navigasjon: ?dag=YYYY-MM-DD viser en historisk dag i 24t-grafen
+$dag_valgt = null;
+if (!empty($_GET['dag']) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $_GET['dag'])) {
+    try {
+        $_dag_dt = new DateTimeImmutable($_GET['dag'] . ' 00:00:00', $tz);
+        if ($_dag_dt->format('Y-m-d') <= $naa->format('Y-m-d')) $dag_valgt = $_dag_dt->format('Y-m-d');
+    } catch (\Exception $e) {}
+}
+$dag_forrige = $dag_valgt
+    ? (new DateTimeImmutable($dag_valgt, $tz))->modify('-1 day')->format('Y-m-d')
+    : $naa->modify('-1 day')->format('Y-m-d');
+$dag_neste = $dag_valgt && $dag_valgt < $naa->format('Y-m-d')
+    ? (new DateTimeImmutable($dag_valgt, $tz))->modify('+1 day')->format('Y-m-d')
+    : null;
+
+// Timeverdier – valgt dag eller siste 24 timer
+if ($dag_valgt) {
+    $_d_fra = (new DateTimeImmutable($dag_valgt . ' 00:00:00', $tz))->getTimestamp();
+    $_d_til = (new DateTimeImmutable($dag_valgt . ' 23:00:00', $tz))->getTimestamp();
+    $fra_24t = $_d_fra;
+    $stmt = $strom_pdo->prepare(
+        'SELECT t.ts, t.kwh, t.watt_snitt, p.kr, p.energy_kr FROM strom_time t
+         LEFT JOIN strom_pris p ON p.ts = t.ts
+         WHERE t.ts >= ? AND t.ts <= ? ORDER BY t.ts'
+    );
+    $stmt->execute([$_d_fra, $_d_til]);
+} else {
+    $fra_24t = $naa->getTimestamp() - 86400;
+    $stmt = $strom_pdo->prepare(
+        'SELECT t.ts, t.kwh, t.watt_snitt, p.kr, p.energy_kr FROM strom_time t
+         LEFT JOIN strom_pris p ON p.ts = t.ts
+         WHERE t.ts >= ? ORDER BY t.ts'
+    );
+    $stmt->execute([$fra_24t]);
+}
 $timer_24t = $stmt->fetchAll();
 
 // Siste 30 dager
@@ -479,6 +506,11 @@ main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px
 .chart-boks{border:1px solid var(--rule);padding:20px 20px 16px}
 .chart-tittel{font-size:.78rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);margin-bottom:16px}
 .chart-wrap{position:relative;height:220px;width:100%;display:block}
+.dag-nav{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+.dag-nav a{font-size:.78rem;font-weight:500;color:var(--accent);text-decoration:none;padding:2px 6px;border:1px solid var(--accent);border-radius:3px}
+.dag-nav a:hover{background:var(--accent);color:#fff}
+.dag-nav-dis{font-size:.78rem;font-weight:500;color:var(--ink-lt);padding:2px 6px;border:1px solid var(--rule);border-radius:3px}
+.dag-nav-dato{font-size:.78rem;font-weight:600;color:var(--ink);flex:1;text-align:center}
 
 /* Ingen data */
 .ingen-data{text-align:center;font-family:var(--serif);font-style:italic;color:var(--ink-lt);padding:60px 0}
@@ -742,8 +774,29 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
 
   <div class="chart-grid">
     <div class="chart-boks">
-      <?php $_har_timer_kost = !empty(array_filter($timer_kost, fn($v) => $v !== null)); ?>
-      <div class="chart-tittel">Forbruk per time – siste 24 timer (kWh<?= $_har_timer_kost ? ' · kr' : '' ?>)</div>
+      <?php
+        $_har_timer_kost = !empty(array_filter($timer_kost, fn($v) => $v !== null));
+        if ($dag_valgt) {
+            $_dag_dt_vis = new DateTimeImmutable($dag_valgt . ' 00:00:00', $tz);
+            $_tittel_dag = $_dag_dt_vis->format('j') . '. ' . ($_mnd_no[$_dag_dt_vis->format('F')] ?? $_dag_dt_vis->format('F')) . ' ' . $_dag_dt_vis->format('Y');
+        }
+        $_24t_tittel = $dag_valgt ? $_tittel_dag : 'siste 24 timer';
+      ?>
+      <div class="dag-nav">
+        <a href="?dag=<?= htmlspecialchars($dag_forrige) ?>">← Forrige</a>
+        <?php if ($dag_valgt): ?>
+        <span class="dag-nav-dato"><?= htmlspecialchars($_tittel_dag) ?></span>
+        <a href="/strom/">I dag</a>
+        <?php else: ?>
+        <span class="dag-nav-dato"></span>
+        <?php endif; ?>
+        <?php if ($dag_neste): ?>
+        <a href="?dag=<?= htmlspecialchars($dag_neste) ?>">Neste →</a>
+        <?php else: ?>
+        <span class="dag-nav-dis">Neste →</span>
+        <?php endif; ?>
+      </div>
+      <div class="chart-tittel">Forbruk per time – <?= $_24t_tittel ?> (kWh<?= $_har_timer_kost ? ' · kr' : '' ?>)</div>
       <?php if (!empty($timer_kwh)): ?>
       <div class="chart-wrap"><canvas id="chart24t"></canvas></div>
       <?php else: ?>
@@ -1423,6 +1476,11 @@ function elbilStopp() {
   }).catch(() => alert('Nettverksfeil'));
 }
 (function() {
+  <?php if ($dag_valgt): ?>
+  // Historisk dag – ingen auto-reload
+  const ned = document.getElementById('nedtelling');
+  if (ned) ned.textContent = '–';
+  <?php else: ?>
   let pauset = false, sek = 30;
   const ned = document.getElementById('nedtelling');
   const knapp = document.getElementById('pauseKnapp');
@@ -1436,6 +1494,7 @@ function elbilStopp() {
     if (ned) ned.textContent = sek;
     if (sek <= 0) location.reload();
   }, 1000);
+  <?php endif; ?>
 })();
 </script>
 </body>
