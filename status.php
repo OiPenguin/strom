@@ -121,7 +121,7 @@ $sjekk_kjort_sek = $sist_sjekk_rad ? (int)(time() - strtotime($sist_sjekk_rad)) 
   --sans:'DM Sans','Helvetica Neue',Arial,sans-serif;
   --max:1080px;
 }
-html{font-size:17px}
+html{font-size:17px;scrollbar-gutter:stable}
 body{font-family:var(--sans);background:var(--bg);color:var(--ink);min-height:100vh;display:flex;flex-direction:column}
 .top-bar{height:3px;background:var(--topbar)}
 header{background:var(--header-bg);border-bottom:none}

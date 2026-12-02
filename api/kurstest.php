@@ -439,14 +439,23 @@ function analyser_test(PDO $ksq, PDO $strom_pdo, int $test_id, int $ts_av, int $
     }
 
     // Beste estimat og kvalitet
-    if ($stigning_w !== null && $stigning_w > 0 && $fall_w > 0) {
+    $støy = $fall_w <= 0; // negativt fall = annen last overdøvet målingen
+    if (!$støy && $stigning_w !== null && $stigning_w > 0) {
+        // Både fall og stigning positive – kombiner
         $diff_rel  = abs($fall_w - $stigning_w) / max(1, ($fall_w + $stigning_w) / 2.0);
-        $estimat_w = (int)round(($fall_w * 0.6 + $stigning_w * 0.4)); // litt mer vekt på fall
+        $estimat_w = (int)round($fall_w * 0.6 + $stigning_w * 0.4);
         $n_ok      = count($basis_rader) >= 3 && count($av_rader) >= 2;
         $kvalitet  = ($diff_rel < 0.20 && $n_ok) ? 'god' : 'usikker';
+    } elseif ($støy && $stigning_w !== null && $stigning_w > 30) {
+        // Fall forurenset av støy, men stigning ved innkobling er pålitelig
+        $estimat_w = $stigning_w;
+        $kvalitet  = count($paa_rader) >= 2 ? 'usikker' : 'feilet';
+    } elseif (!$støy && $fall_w > 30 && count($basis_rader) >= 2 && count($av_rader) >= 1) {
+        $estimat_w = $fall_w;
+        $kvalitet  = 'usikker';
     } else {
-        $estimat_w = max(0, $fall_w);
-        $kvalitet  = ($fall_w > 30 && count($basis_rader) >= 2 && count($av_rader) >= 1) ? 'usikker' : 'feilet';
+        $estimat_w = 0;
+        $kvalitet  = 'feilet';
     }
 
     if ($estimat_w <= 0) { $estimat_w = 0; $kvalitet = 'feilet'; }
@@ -468,12 +477,22 @@ function analyser_test(PDO $ksq, PDO $strom_pdo, int $test_id, int $ts_av, int $
     $kurs_id = (int)$ksq->query("SELECT kurs_id FROM kurstest WHERE id = $test_id")->fetchColumn();
     $akk     = beste_estimat($ksq, $kurs_id);
 
+    $grunn = null;
+    if ($kvalitet === 'feilet') {
+        if ($støy && ($stigning_w === null || $stigning_w <= 30)) {
+            $grunn = 'Annen last overdøvet målingen (fall: ' . $fall_w . ' W). Gjør testen på nytt uten at andre store apparater starter samtidig.';
+        } elseif ($estimat_w === 0 && $fall_w <= 0) {
+            $grunn = 'Ingen målbar endring i forbruket. Sjekk at riktig sikring ble slått av.';
+        }
+    }
+
     return [
         'ok'          => true,
         'fall_w'      => $fall_w,
         'stigning_w'  => $stigning_w,
         'estimat_w'   => $estimat_w,
         'kvalitet'    => $kvalitet,
+        'grunn'       => $grunn,
         'akkumulert'  => $akk,
         'n_basis'     => count($basis_rader),
         'n_av'        => count($av_rader),

@@ -89,7 +89,7 @@ function alder_kort(?int $sek): string {
   --sans:'DM Sans','Helvetica Neue',Arial,sans-serif;
   --max:1080px;
 }
-html{font-size:17px}
+html{font-size:17px;scrollbar-gutter:stable}
 body{font-family:var(--sans);background:var(--bg);color:var(--ink);min-height:100vh;display:flex;flex-direction:column}
 .top-bar{height:3px;background:var(--topbar)}
 header{background:var(--header-bg);border-bottom:none}
@@ -824,7 +824,10 @@ function visResultat(kursId, res) {
 
   html += '</div>';
   if (res.kvalitet === 'feilet') {
-    html += '<div style="margin-top:8px;font-size:.78rem;color:var(--red)">Ikke nok måledata. Prøv igjen – kursen må ha vært av i minst 3–4 minutter, og data fra strom_minutt må være tilgjengelig.</div>';
+    const feilTekst = res.grunn
+      ? res.grunn
+      : 'Ikke nok måledata. Prøv igjen – kursen må ha vært av i minst 3–4 minutter, og data fra strom_minutt må være tilgjengelig.';
+    html += '<div style="margin-top:8px;font-size:.78rem;color:var(--red)">' + feilTekst + '</div>';
   }
 
   document.getElementById('res-innhold-' + kursId).innerHTML = html;

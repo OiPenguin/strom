@@ -99,7 +99,7 @@ if (count($korr_points) >= 3) {
   --sans:'DM Sans','Helvetica Neue',Arial,sans-serif;
   --max:1080px;
 }
-html{font-size:17px}
+html{font-size:17px;scrollbar-gutter:stable}
 body{font-family:var(--sans);background:var(--bg);color:var(--ink);min-height:100vh;display:flex;flex-direction:column}
 .top-bar{height:3px;background:var(--topbar)}
 header{background:var(--header-bg);border-bottom:none}
@@ -206,6 +206,13 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   </div>
   <?php endif; ?>
 
+  <?php if ($har_vind): ?>
+  <div class="chart-boks">
+    <div class="chart-tittel">Vind siste 30 dager (km/t)</div>
+    <div class="chart-wrap"><canvas id="chartVind"></canvas></div>
+  </div>
+  <?php endif; ?>
+
   <?php if (count($korr_points) >= 3): ?>
   <div class="chart-boks">
     <div class="chart-tittel">
@@ -271,6 +278,22 @@ new Chart(document.getElementById('chartNedbor'), {
   options: { ...baseOpts, scales: { ...baseOpts.scales,
     y: { ...baseOpts.scales.y, beginAtZero: true,
          ticks: { font: { size: 10 }, callback: v => v + ' mm' } } } }
+});
+<?php endif; ?>
+<?php if ($har_vind): ?>
+new Chart(document.getElementById('chartVind'), {
+  type: 'line',
+  data: {
+    labels: <?= json_encode($labels) ?>,
+    datasets: [{
+      data: <?= json_encode($vind_data) ?>,
+      borderColor: '#6b7280', backgroundColor: 'rgba(107,114,128,.06)',
+      borderWidth: 1.5, pointRadius: 0, fill: true, spanGaps: false
+    }]
+  },
+  options: { ...baseOpts, scales: { ...baseOpts.scales,
+    y: { ...baseOpts.scales.y, beginAtZero: true,
+         ticks: { font: { size: 10 }, callback: v => v + ' km/t' } } } }
 });
 <?php endif; ?>
 <?php if (count($korr_points) >= 3): ?>

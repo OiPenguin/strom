@@ -14,16 +14,16 @@ require_once dirname(__DIR__) . '/includes/db.php';
 define('GRENSE_SEK',   15 * 60); // varsle etter 15 min uten data
 define('ROLIG_SEK',    60 * 60); // ikke varsle mer enn én gang per time
 
-if (!defined('STROM_VARSLING_EPOST')) {
-    fwrite(STDERR, date('Y-m-d H:i:s') . " FEIL: STROM_VARSLING_EPOST ikke definert i config.php\n");
-    exit(1);
-}
-
 // Logg at cron_sjekk kjørte (vises i status-siden via cron_export → SQLite)
 $strom_pdo->prepare(
     "INSERT INTO strom_status (nokkel, verdi) VALUES ('sist_sjekk_kjort', NOW())
      ON DUPLICATE KEY UPDATE verdi=NOW()"
 )->execute();
+
+if (!defined('STROM_VARSLING_EPOST')) {
+    fwrite(STDERR, date('Y-m-d H:i:s') . " FEIL: STROM_VARSLING_EPOST ikke definert i config.php\n");
+    exit(1);
+}
 
 // Konfigurerbart i config.php:
 // define('STROM_FRA_NAVN',  'E12b Strøm');

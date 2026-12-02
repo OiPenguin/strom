@@ -53,7 +53,7 @@ $naa = new DateTimeImmutable('now', $tz);
   --sans:'DM Sans','Helvetica Neue',Arial,sans-serif;
   --max:1080px;
 }
-html{font-size:17px}
+html{font-size:17px;scrollbar-gutter:stable}
 body{font-family:var(--sans);background:var(--bg);color:var(--ink);min-height:100vh;display:flex;flex-direction:column}
 .top-bar{height:3px;background:var(--topbar)}
 header{background:var(--header-bg)}
