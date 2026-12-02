@@ -583,19 +583,33 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   .chart-grid{grid-template-columns:1fr}
   .maned-rad{grid-template-columns:repeat(2,1fr)}
 }
+@media(max-width:800px){
+  .header-top{padding:16px 16px 12px}
+  .masthead-logo{height:44px;width:44px}
+  .header-nav{padding:0 12px}
+  .chart-boks{padding:14px 12px 12px}
+  .maned-boks{padding:12px 14px}
+  .kost-tab td{padding:7px 8px}
+  .kost-tab thead th{padding:0 8px 8px}
+  footer{padding:12px 16px}
+}
 @media(max-width:520px){
   .kort-rad{grid-template-columns:1fr 1fr}
   .kort-verdi{font-size:1.6rem}
   .maned-rad{grid-template-columns:1fr 1fr}
   .maned-verdi{font-size:1.3rem}
   .fase-kort-rad{grid-template-columns:1fr}
-  main{padding:20px 16px 60px}
-  .masthead{font-size:1.5rem}
+  main{padding:16px 12px 48px}
+  .masthead{font-size:1.4rem}
+  .masthead-logo{height:34px;width:34px}
   .header-dateline{display:none}
+  .kost-tab thead th:nth-child(3),.kost-tab td:nth-child(3){display:none}
   .kost-tab thead th:nth-child(4),.kost-tab td:nth-child(4){display:none}
   .elbil-rad{grid-template-columns:1fr 1fr}
   .elbil-rad .elbil-celle:last-child{grid-column:span 2}
   .maned-prognose{font-size:.78rem}
+  .dag-nav a,.dag-nav-dis{font-size:.72rem;padding:3px 5px}
+  .footer-inner{flex-direction:column;gap:4px}
 }
 </style>
 </head>

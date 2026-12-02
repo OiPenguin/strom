@@ -172,8 +172,11 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   .status-rad{grid-template-columns:1fr}
   .status-rad>*:last-child{text-align:left}
   .cron-tab th:nth-child(3),.cron-tab td:nth-child(3){display:none}
-  main{padding:20px 16px 60px}
-  .masthead{font-size:1.5rem}
+  main{padding:16px 12px 48px}
+  .masthead{font-size:1.4rem}
+  .masthead-logo{height:34px;width:34px}
+  .header-top{padding:14px 14px 10px}
+  .header-nav{padding:0 10px}
 }
 </style>
 </head>
