@@ -46,7 +46,7 @@ $alder_sek   = $siste_ts_ms ? (int)($naa_ts - $siste_ts_ms / 1000) : null;
 
 // ── Spotpris ──────────────────────────────────────────────────────────
 $time_ts = (int)floor($naa_ts / 3600) * 3600;
-$pris_naa = $pdo->prepare('SELECT kr, nivaa FROM strom_pris WHERE ts = ?');
+$pris_naa = $pdo->prepare('SELECT kr, nivaa, energy_kr FROM strom_pris WHERE ts = ?');
 $pris_naa->execute([$time_ts]);
 $pris_naa = $pris_naa->fetch() ?: null;
 
@@ -88,11 +88,16 @@ $dogn_30 = array_map(fn($r) => [
 $maned_start = (int)(new DateTimeImmutable('first day of this month 00:00:00', $tz))->getTimestamp();
 $dager_gatt  = (int)$naa->format('j');
 $dager_i_maned = (int)$naa->format('t');
-$stotte_terskel = defined('STROMSTOTTE_TERSKEL') ? STROMSTOTTE_TERSKEL : 0.73;
-$nettleie_per_kwh = defined('NETTLEIE_ENERGILEDD') ? NETTLEIE_ENERGILEDD : 0.46;
+$stotte_terskel_eks = defined('STROMSTOTTE_TERSKEL')            ? (float)STROMSTOTTE_TERSKEL            : 0.77;
+$stotte_terskel     = round($stotte_terskel_eks * 1.25, 4); // inkl. mva. → sammenlign mot energy_kr
+$nettleie_per_kwh   = defined('NETTLEIE_ENERGILEDD')           ? (float)NETTLEIE_ENERGILEDD           : 0.46;
+$paaslag            = defined('STROM_PAASLAG_KR_KWH')           ? (float)STROM_PAASLAG_KR_KWH           : 0.0;
+$leverandor_fast    = defined('STROM_LEVERANDOR_FAST_KR_MND')   ? (float)STROM_LEVERANDOR_FAST_KR_MND   : 0.0;
+$norgespris_aktiv   = defined('NORGESPRIS_AKTIV')               ? (bool)NORGESPRIS_AKTIV                : false;
+$norgespris_kr      = defined('NORGESPRIS_KR_KWH')              ? (float)NORGESPRIS_KR_KWH              : 0.50;
 
 $timer_maned = $pdo->query(
-    "SELECT t.ts, t.kwh, p.kr FROM strom_time t
+    "SELECT t.ts, t.kwh, p.kr, p.energy_kr FROM strom_time t
      LEFT JOIN strom_pris p ON p.ts = t.ts
      WHERE t.ts >= {$maned_start} ORDER BY t.ts"
 )->fetchAll();
@@ -104,11 +109,13 @@ foreach ($timer_maned as $t) {
     $maned_kwh += $kwh;
     $dato = (new DateTimeImmutable('@' . (int)$t['ts']))->setTimezone($tz)->format('Y-m-d');
     if (!isset($topp_per_dag[$dato]) || $kwh > $topp_per_dag[$dato]) $topp_per_dag[$dato] = $kwh;
-    if ($t['kr'] !== null) {
-        $pris   = (float)$t['kr'];
-        $stotte = max(0.0, ($pris - $stotte_terskel) * 0.90);
+    if ($norgespris_aktiv) {
+        $energi_kr += $kwh * ($norgespris_kr + $paaslag);
+    } elseif ($t['energy_kr'] !== null) {
+        $energy = (float)$t['energy_kr'];
+        $stotte = max(0.0, ($energy - $stotte_terskel) * 0.90);
         $stotte_kr += $kwh * $stotte;
-        $energi_kr += $kwh * ($pris - $stotte);
+        $energi_kr += $kwh * ($energy - $stotte + $paaslag);
     }
 }
 $nettleie_kr = $maned_kwh * $nettleie_per_kwh;
@@ -132,13 +139,20 @@ if (defined('KAPASITETSLEDD_TRINN')) {
 }
 
 $skalering     = $dager_gatt > 1 ? $dager_i_maned / $dager_gatt : 1;
-$prognose_kr   = ($energi_kr + $nettleie_kr) * $skalering + $kapasitet_kr;
+$prognose_kr   = ($energi_kr + $nettleie_kr) * $skalering + $kapasitet_kr + $leverandor_fast;
 $prognose_kwh  = $maned_kwh * $skalering;
 
-// Netto spotpris (med strømstøtte)
-$stotte_per_kwh = $pris_naa ? max(0, ($pris_naa['kr'] - $stotte_terskel) * 0.90) : 0;
-$netto_spot     = $pris_naa ? $pris_naa['kr'] - $stotte_per_kwh : null;
-$total_kr_kwh   = $netto_spot !== null ? round($netto_spot + $nettleie_per_kwh, 4) : null;
+// Netto spotpris (med strømstøtte) – energy_kr er spotpris inkl. mva. fra Tibber
+if ($norgespris_aktiv) {
+    $stotte_per_kwh = 0.0;
+    $netto_spot     = $norgespris_kr;
+} else {
+    $stotte_per_kwh = ($pris_naa && $pris_naa['energy_kr'] !== null)
+        ? max(0.0, ((float)$pris_naa['energy_kr'] - $stotte_terskel) * 0.90) : 0.0;
+    $netto_spot = ($pris_naa && $pris_naa['energy_kr'] !== null)
+        ? (float)$pris_naa['energy_kr'] - $stotte_per_kwh : null;
+}
+$total_kr_kwh = $netto_spot !== null ? round($netto_spot + $nettleie_per_kwh + $paaslag, 4) : null;
 
 // ── Kurs-estimater ────────────────────────────────────────────────────
 $kurs_estimater = [];
@@ -176,11 +190,15 @@ $svar = [
     'pris' => [
         'spot_kr_kwh'      => $pris_naa ? round($pris_naa['kr'], 4) : null,
         'spot_nivaa'       => $pris_naa['nivaa'] ?? null,
+        'energy_kr_kwh'    => ($pris_naa && $pris_naa['energy_kr'] !== null) ? round($pris_naa['energy_kr'], 4) : null,
         'stotte_per_kwh'   => round($stotte_per_kwh, 4),
         'netto_spot_kr_kwh'=> $netto_spot !== null ? round($netto_spot, 4) : null,
         'nettleie_kr_kwh'  => $nettleie_per_kwh,
+        'paaslag_kr_kwh'   => $paaslag,
         'total_kr_kwh'     => $total_kr_kwh,
-        'stotte_terskel'   => $stotte_terskel,
+        'stotte_terskel_inkl' => $stotte_terskel,
+        'stotte_terskel_eks'  => $stotte_terskel_eks,
+        'norgespris_aktiv' => $norgespris_aktiv,
         'priser_i_dag'     => array_map(fn($p) => [
             'tid'    => (new DateTimeImmutable('@' . (int)$p['ts']))->setTimezone($tz)->format('H:i'),
             'kr_kwh' => round((float)$p['kr'], 4),
@@ -203,7 +221,8 @@ $svar = [
         'stotte_kr'      => round($stotte_kr, 0),
         'nettleie_kr'    => round($nettleie_kr, 0),
         'kapasitet_kr'   => round($kapasitet_kr, 0),
-        'total_kr'       => round($energi_kr + $nettleie_kr + $kapasitet_kr, 0),
+        'leverandor_fast_kr_mnd' => $leverandor_fast,
+        'total_kr'       => round($energi_kr + $nettleie_kr + $kapasitet_kr + $leverandor_fast, 0),
         'prognose_kr'    => round($prognose_kr, 0),
         'prognose_kwh'   => round($prognose_kwh, 0),
     ],

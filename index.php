@@ -22,8 +22,15 @@ $sist_tid = $strom_pdo->query(
 )->fetchColumn();
 
 // Pris/nettleie-konstanter brukes i chart-beregning (definert tidlig)
-$nettleie_per_kwh = defined('NETTLEIE_ENERGILEDD') ? (float)NETTLEIE_ENERGILEDD : 0.46;
-$stotte_terskel   = defined('STROMSTOTTE_TERSKEL')  ? (float)STROMSTOTTE_TERSKEL  : 0.73;
+$nettleie_per_kwh   = defined('NETTLEIE_ENERGILEDD')           ? (float)NETTLEIE_ENERGILEDD           : 0.46;
+// Strømstøtte-terskel: config inneholder verdi eks. mva. (2026: 0.77 kr/kWh)
+// Tibber energy_kr er inkl. mva., så terskel konverteres → ×1.25
+$stotte_terskel_eks = defined('STROMSTOTTE_TERSKEL')            ? (float)STROMSTOTTE_TERSKEL            : 0.77;
+$stotte_terskel     = round($stotte_terskel_eks * 1.25, 4);  // inkl. mva. → sammenlign mot energy_kr
+$paaslag            = defined('STROM_PAASLAG_KR_KWH')           ? (float)STROM_PAASLAG_KR_KWH           : 0.0;
+$leverandor_fast    = defined('STROM_LEVERANDOR_FAST_KR_MND')   ? (float)STROM_LEVERANDOR_FAST_KR_MND   : 0.0;
+$norgespris_aktiv   = defined('NORGESPRIS_AKTIV')               ? (bool)NORGESPRIS_AKTIV                : false;
+$norgespris_kr      = defined('NORGESPRIS_KR_KWH')              ? (float)NORGESPRIS_KR_KWH              : 0.50;
 
 // Dag-navigasjon: ?dag=YYYY-MM-DD viser en historisk dag i 24t-grafen
 $dag_valgt = null;
@@ -82,12 +89,15 @@ foreach ($stm_30d->fetchAll() as $_t30) {
     $_mk30   = substr($_dato30, 0, 7);
     if (!isset($maned_tp[$_mk30])) $maned_tp[$_mk30] = ['kr'=>0.0,'tt'=>0,'tp'=>0];
     $maned_tp[$_mk30]['tt']++;
-    if ($_t30['kr'] !== null && $_t30['energy_kr'] !== null) {
-        $_kwh30  = (float)$_t30['kwh'] / 1000.0;
-        $_p30    = (float)$_t30['kr'];
-        $_e30    = (float)$_t30['energy_kr'];
-        $_st30   = max(0.0, ($_e30 - $stotte_terskel) * 0.90);
-        $_kost30 = $_kwh30 * ($_p30 - $_st30 + $nettleie_per_kwh);
+    if ($_t30['energy_kr'] !== null) {
+        $_kwh30 = (float)$_t30['kwh'] / 1000.0;
+        $_e30   = (float)$_t30['energy_kr'];
+        if ($norgespris_aktiv) {
+            $_kost30 = $_kwh30 * ($norgespris_kr + $nettleie_per_kwh + $paaslag);
+        } else {
+            $_st30   = max(0.0, ($_e30 - $stotte_terskel) * 0.90);
+            $_kost30 = $_kwh30 * ($_e30 - $_st30 + $nettleie_per_kwh + $paaslag);
+        }
         $kost_per_dag[$_dato30] = ($kost_per_dag[$_dato30] ?? 0.0) + $_kost30;
         $maned_tp[$_mk30]['kr'] += $_kost30;
         $maned_tp[$_mk30]['tp']++;
@@ -102,11 +112,14 @@ foreach ($timer_24t as $t) {
     $_kwh_t = round((float)$t['kwh'] / 1000, 3);
     $timer_kwh[]  = $_kwh_t;
     $timer_watt[] = (int)$t['watt_snitt'];
-    if ($t['kr'] !== null && $t['energy_kr'] !== null) {
-        $_p_t  = (float)$t['kr'];
-        $_e_t  = (float)$t['energy_kr'];
-        $_st_t = max(0.0, ($_e_t - $stotte_terskel) * 0.90);
-        $timer_kost[] = round($_kwh_t * ($_p_t - $_st_t + $nettleie_per_kwh), 2);
+    if ($t['energy_kr'] !== null) {
+        $_e_t = (float)$t['energy_kr'];
+        if ($norgespris_aktiv) {
+            $timer_kost[] = round($_kwh_t * ($norgespris_kr + $nettleie_per_kwh + $paaslag), 2);
+        } else {
+            $_st_t = max(0.0, ($_e_t - $stotte_terskel) * 0.90);
+            $timer_kost[] = round($_kwh_t * ($_e_t - $_st_t + $nettleie_per_kwh + $paaslag), 2);
+        }
     } else {
         $timer_kost[] = null;
     }
@@ -158,7 +171,6 @@ $fersk     = $sist_sek !== null && $sist_sek < 30;
 $kwh_siste_24t = array_sum($timer_kwh);
 $kwh_30d_snitt = !empty($dogn_kwh) ? round(array_sum($dogn_kwh) / count($dogn_kwh), 1) : null;
 
-$nettleie_per_kwh = defined('NETTLEIE_ENERGILEDD') ? NETTLEIE_ENERGILEDD : 0.46;
 $dagskostnad = $kwh_i_dag !== null ? round($kwh_i_dag * $nettleie_per_kwh, 2) : null;
 
 // Spotpris for inneværende time (fra strom_pris, om cron_pris har kjørt)
@@ -167,13 +179,20 @@ $pris_rad = $strom_pdo->prepare('SELECT kr, nivaa, energy_kr FROM strom_pris WHE
 $pris_rad->execute([$time_ts]);
 $spotpris = $pris_rad->fetch() ?: null;
 
-// Strømstøtte: staten dekker 90% av det over terskel – terskel gjelder spotpris (energy_kr)
-$stotte_terskel  = defined('STROMSTOTTE_TERSKEL') ? STROMSTOTTE_TERSKEL : 0.73;
-$stotte_per_kwh  = ($spotpris && $spotpris['energy_kr'] !== null)
-    ? max(0, ((float)$spotpris['energy_kr'] - $stotte_terskel) * 0.90)
-    : 0;
-$netto_spot      = $spotpris ? $spotpris['kr'] - $stotte_per_kwh : null;
-$total_kr_kwh    = $netto_spot !== null ? round($netto_spot + $nettleie_per_kwh, 4) : null;
+// Strømstøtte: terskel (config, eks.mva.) × 1.25 → inkl.mva. → sammenlign mot energy_kr (inkl.mva.)
+// støtte = max(0, energy_kr − terskel_inkl) × 0,90  |  netto = energy_kr − støtte
+if ($norgespris_aktiv) {
+    $stotte_per_kwh = 0.0;
+    $netto_spot     = $norgespris_kr;
+} else {
+    $stotte_per_kwh = ($spotpris && $spotpris['energy_kr'] !== null)
+        ? max(0.0, ((float)$spotpris['energy_kr'] - $stotte_terskel) * 0.90)
+        : 0.0;
+    $netto_spot = ($spotpris && $spotpris['energy_kr'] !== null)
+        ? (float)$spotpris['energy_kr'] - $stotte_per_kwh
+        : null;
+}
+$total_kr_kwh = $netto_spot !== null ? round($netto_spot + $nettleie_per_kwh + $paaslag, 4) : null;
 $kostnad_per_time = ($total_kr_kwh && $watt_naa !== null)
     ? round($total_kr_kwh * $watt_naa / 1000, 2) : null;
 $dagskostnad_total = ($total_kr_kwh && $kwh_i_dag !== null)
@@ -219,12 +238,13 @@ foreach ($timer_maned as $t) {
     if (!isset($topp_per_dag[$dato]) || $kwh > $topp_per_dag[$dato]) {
         $topp_per_dag[$dato] = $kwh;
     }
-    if ($t['kr'] !== null && $t['energy_kr'] !== null) {
-        $pris   = (float)$t['kr'];
+    if ($norgespris_aktiv) {
+        $energi_kr += $kwh * ($norgespris_kr + $paaslag);
+    } elseif ($t['energy_kr'] !== null) {
         $energy = (float)$t['energy_kr'];
         $stotte = max(0.0, ($energy - $stotte_terskel) * 0.90);
-        $stotte_kr  += $kwh * $stotte;
-        $energi_kr  += $kwh * ($pris - $stotte);
+        $stotte_kr += $kwh * $stotte;
+        $energi_kr += $kwh * ($energy - $stotte + $paaslag);
     }
 }
 
@@ -268,9 +288,9 @@ if (defined('KAPASITETSLEDD_TRINN')) {
     }
 }
 
-$total_maned_kr   = $energi_kr + $nettleie_kr + $kapasitet_kr;
+$total_maned_kr   = $energi_kr + $nettleie_kr + $kapasitet_kr + $leverandor_fast;
 $skalering        = $dager_gatt > 1 ? $dager_i_maned / $dager_gatt : 1;
-$prognose_kr      = ($energi_kr + $nettleie_kr) * $skalering + $kapasitet_kr;
+$prognose_kr      = ($energi_kr + $nettleie_kr) * $skalering + $kapasitet_kr + $leverandor_fast;
 $prognose_kwh     = $maned_kwh * $skalering;
 
 // Trinn-progressbar: hvor langt i gjeldende trinn
@@ -834,7 +854,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   </div>
   <?php if ($har_dogn_kost || $_har_timer_kost): ?>
   <p style="font-size:.72rem;color:var(--ink-lt);line-height:1.6;margin-bottom:28px">
-    Kostnad inkluderer: Tibber totalpris (spotpris + el-avgift + mva), strømstøtte (90&nbsp;% av det over <?= number_format($stotte_terskel, 2, ',', '') ?>&nbsp;kr/kWh) og nettleie energiledd (<?= number_format($nettleie_per_kwh, 2, ',', '') ?>&nbsp;kr/kWh inkl.&nbsp;mva).
+    Kostnad: Tibber spotpris inkl.&nbsp;mva. (energy_kr), strømstøtte (90&nbsp;% av det over <?= number_format($stotte_terskel, 4, ',', '') ?>&nbsp;kr/kWh inkl.&nbsp;mva. / <?= number_format($stotte_terskel_eks, 2, ',', '') ?>&nbsp;kr eks.&nbsp;mva.) og nettleie/el-avgift (<?= number_format($nettleie_per_kwh, 2, ',', '') ?>&nbsp;kr/kWh inkl.&nbsp;mva).<?php if ($paaslag > 0): ?> Leverandørpåslag: <?= number_format($paaslag, 4, ',', '') ?>&nbsp;kr/kWh.<?php endif; ?>
     Ikke inkludert: fastledd, kapasitetsledd og eventuelle andre nettleie-komponenter.
   </p>
   <?php endif; ?>
