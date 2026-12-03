@@ -151,14 +151,46 @@ if ((int)$naa->format('H') > 0) {
 // Månedsoversikt fra strom_dogn (opptil 365 dager)
 $_mnd_no_hist = ['01'=>'jan','02'=>'feb','03'=>'mar','04'=>'apr','05'=>'mai','06'=>'jun',
                  '07'=>'jul','08'=>'aug','09'=>'sep','10'=>'okt','11'=>'nov','12'=>'des'];
-$maned_hist = [];
-foreach ($strom_pdo->query('SELECT dato, kwh FROM strom_dogn ORDER BY dato')->fetchAll() as $_dh) {
+$maned_hist    = [];
+$maned_topp_hi = []; // {YYYY-MM => [{dato, kw}]} for historisk effekttrinn
+$_dag_naa_mnd  = $naa->format('Y-m');
+foreach ($strom_pdo->query('SELECT dato, kwh, topp FROM strom_dogn ORDER BY dato')->fetchAll() as $_dh) {
     $mk = substr($_dh['dato'],0,7);
     if (!isset($maned_hist[$mk])) $maned_hist[$mk] = [
         'mnd_no' => ($_mnd_no_hist[substr($_dh['dato'],5,2)]??'').' '.substr($_dh['dato'],0,4),
         'kwh'    => 0.0,
     ];
     $maned_hist[$mk]['kwh'] += (float)$_dh['kwh']/1000.0;
+    // Samle topp-data for historiske måneder (ikke inneværende)
+    if ($mk !== $_dag_naa_mnd && $_dh['topp'] !== null && (float)$_dh['topp'] > 0) {
+        $maned_topp_hi[$mk][] = ['dato' => $_dh['dato'], 'kw' => round((float)$_dh['topp'] / 1000, 3)];
+    }
+}
+
+// Historisk effekttrinn per måned
+$hist_trinn = [];
+if (defined('KAPASITETSLEDD_TRINN') && !empty($maned_topp_hi)) {
+    foreach ($maned_topp_hi as $_mhi_mnd => $_mhi_dager) {
+        usort($_mhi_dager, fn($a, $b) => $b['kw'] <=> $a['kw']);
+        $_mhi_top3 = array_slice($_mhi_dager, 0, 3);
+        if (count($_mhi_top3) < 3) continue;
+        $_mhi_kap = round(array_sum(array_column($_mhi_top3, 'kw')) / 3, 2);
+        $_mhi_trinn = $_mhi_kr = null;
+        foreach (KAPASITETSLEDD_TRINN as $_tr) {
+            $_mhi_trinn = $_tr;
+            $_mhi_kr    = (float)$_tr['kr'];
+            if ($_mhi_kap < (float)$_tr['til_kw']) break;
+        }
+        $hist_trinn[$_mhi_mnd] = [
+            'maned'  => $_mhi_mnd,
+            'kap_kw' => $_mhi_kap,
+            'trinn'  => $_mhi_trinn,
+            'kr'     => $_mhi_kr,
+            'topp3'  => $_mhi_top3,
+            'n_dager'=> count($_mhi_dager),
+        ];
+    }
+    krsort($hist_trinn); // nyeste først
 }
 krsort($maned_hist);
 
@@ -535,6 +567,15 @@ main{flex:1;max-width:var(--max);margin:0 auto;width:100%;padding:36px 24px 80px
 /* Ingen data */
 .ingen-data{text-align:center;font-family:var(--serif);font-style:italic;color:var(--ink-lt);padding:60px 0}
 
+/* Historisk effekttrinn */
+.hist-trinn-tab{width:100%;border-collapse:collapse;font-size:.85rem}
+.hist-trinn-tab thead th{font-size:.72rem;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-lt);padding:0 12px 8px;text-align:left;border-bottom:1px solid var(--rule)}
+.hist-trinn-tab tbody tr{border-bottom:1px solid var(--rule-lt)}
+.hist-trinn-tab tbody tr:last-child{border-bottom:none}
+.hist-trinn-tab td{padding:9px 12px;vertical-align:middle}
+.hist-trinn-tab td.num{text-align:right;font-variant-numeric:tabular-nums}
+.hist-trinn-badge{display:inline-block;padding:1px 7px;border-radius:3px;font-size:.75rem;font-weight:600;background:#ebebeb;color:var(--ink-mid)}
+
 /* Månedskostnad */
 .seksjon{margin-bottom:48px}
 .section-head{display:flex;align-items:center;gap:12px;margin-bottom:24px}
@@ -630,6 +671,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
   .maned-prognose{font-size:.78rem}
   .dag-nav a,.dag-nav-dis{font-size:.72rem;padding:3px 5px}
   .footer-inner{flex-direction:column;gap:4px}
+  .hist-skjul-mobil{display:none}
 }
 </style>
 </head>
@@ -1005,6 +1047,62 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
     </table>
     <p style="font-size:.72rem;color:var(--ink-lt);margin-top:8px;line-height:1.5">
       Kostnad: Tibber-pris, strømstøtte og nettleie energiledd. Kun siste 30 dager har prisdata tilgjengelig.
+    </p>
+  </div>
+  <?php endif; ?>
+
+  <!-- ── Historisk effekttrinn ────────────────────────────────── -->
+  <?php if (!empty($hist_trinn)): ?>
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Historisk effekttrinn</span>
+      <div class="section-rule"></div>
+      <span style="font-size:.72rem;color:var(--ink-lt)">Siste 12 måneder · kapasitetsledd Elvia</span>
+    </div>
+    <table class="hist-trinn-tab">
+      <thead>
+        <tr>
+          <th>Måned</th>
+          <th class="num">Kapasitet kW</th>
+          <th>Trinn</th>
+          <th class="num">Kr/mnd</th>
+          <th class="hist-skjul-mobil">Topp 3 dager</th>
+        </tr>
+      </thead>
+      <tbody>
+      <?php
+        $_mnd_no_disp = ['01'=>'januar','02'=>'februar','03'=>'mars','04'=>'april','05'=>'mai','06'=>'juni',
+                         '07'=>'juli','08'=>'august','09'=>'september','10'=>'oktober','11'=>'november','12'=>'desember'];
+        foreach ($hist_trinn as $hi):
+          $_hi_mnd_txt = ($_mnd_no_disp[substr($hi['maned'],5,2)]??'') . ' ' . substr($hi['maned'],0,4);
+          // Bestem badge-farge
+          $_hi_pst = $hi['trinn'] ? min(100, round(($hi['kap_kw'] - $hi['trinn']['fra_kw'])
+              / max(0.01, $hi['trinn']['til_kw'] - $hi['trinn']['fra_kw']) * 100)) : 0;
+          $_hi_farge = $_hi_pst >= 80 ? '#fee2e2;color:#991b1b' : ($_hi_pst >= 50 ? '#fef3c7;color:#92400e' : '#d1fae5;color:#065f46');
+      ?>
+      <tr>
+        <td><strong><?= htmlspecialchars($_hi_mnd_txt) ?></strong></td>
+        <td class="num"><?= number_format($hi['kap_kw'], 2, ',', '') ?></td>
+        <td>
+          <?php if ($hi['trinn']): ?>
+          <span class="hist-trinn-badge" style="background:<?= $_hi_farge ?>">
+            <?= number_format($hi['trinn']['fra_kw'],0) ?>–<?= number_format($hi['trinn']['til_kw'],0) ?> kW
+          </span>
+          <?php endif; ?>
+        </td>
+        <td class="num"><strong><?= number_format($hi['kr'], 0, ',', '&nbsp;') ?></strong> kr</td>
+        <td class="hist-skjul-mobil" style="font-size:.78rem;color:var(--ink-lt)">
+          <?= implode(' · ', array_map(
+            fn($d) => substr($d['dato'],8,2).'.'.substr($d['dato'],5,2).' <span style="color:var(--ink);font-weight:500">'.number_format($d['kw'],2,',','').'</span> kW',
+            $hi['topp3']
+          )) ?>
+        </td>
+      </tr>
+      <?php endforeach; ?>
+      </tbody>
+    </table>
+    <p style="font-size:.72rem;color:var(--ink-lt);margin-top:8px;line-height:1.5">
+      Kapasitet = snitt av de 3 høyeste enkelt-time-forbruk (kW) på 3 ulike dager. Kun dager i SQLite-vinduet (siste 365 dager) er med.
     </p>
   </div>
   <?php endif; ?>
