@@ -1,0 +1,7 @@
+includes/config.php
+_sjekk_*.php
+.env
+logs/*.log
+data/*.sqlite
+data/*.tmp
+CLAUDE.md

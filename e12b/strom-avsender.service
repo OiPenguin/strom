@@ -1,0 +1,16 @@
+[Unit]
+Description=Sender strømmålinger fra Tibber Pulse til lak.kvisle.no/strom
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/home/lars/tibber/venv/bin/python3 /home/lars/tibber/tibber_til_portal.py
+WorkingDirectory=/home/lars/tibber
+Restart=on-failure
+RestartSec=30
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,23 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /strom/
+
+    # Serve eksisterende filer direkte (inkl. deploy/webhook.php)
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^ - [L]
+
+    # Serve eksisterende kataloger direkte
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+</IfModule>
+
+# Beskytt sensitive mapper
+<IfModule mod_rewrite.c>
+    RewriteRule ^logs/ - [F,L]
+    RewriteRule ^includes/ - [F,L]
+    RewriteRule ^_setup/ - [F,L]
+    RewriteRule ^e12b/ - [F,L]
+    RewriteRule ^scripts/ - [F,L]
+</IfModule>

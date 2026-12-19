@@ -1,0 +1,7 @@
+{
+  "name":        "strom",
+  "description": "Sanntidsovervåking av strømforbruk via Tibber Pulse",
+  "icon":        "⚡",
+  "tags":        ["strøm", "energi", "tibber"],
+  "status":      "live"
+}
