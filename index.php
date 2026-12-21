@@ -1499,7 +1499,7 @@ details.detaljer-inline[open] > summary::after { content: ' ▲'; }
   <?php endif; ?>
 
 </main>
-<footer><div class="footer-inner"><span>lak.kvisle.no / strøm</span><span>Om <span id="nedtelling">30</span>&nbsp;sek<button class="pause-knapp" id="pauseKnapp" onclick="togglePause()">Pause</button></span></div></footer>
+<footer><div class="footer-inner"><span>lak.kvisle.no / strøm &nbsp;·&nbsp; © <?=date('Y')?> Lars Arnesen Termonukleære Industrier</span><span>Om <span id="nedtelling">30</span>&nbsp;sek<button class="pause-knapp" id="pauseKnapp" onclick="togglePause()">Pause</button></span></div></footer>
 
 <script>
 requestAnimationFrame(function() {
