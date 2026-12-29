@@ -45,6 +45,16 @@ function norsk_dag_kort(int $ts): string {
     return $d . '. ' . (int)date('j', $ts) . '. ' . $m;
 }
 
+// Sjekk om varsling er pauset
+$pause_til = $strom_pdo->query(
+    "SELECT verdi FROM strom_status WHERE nokkel = 'varsling_pause_til'"
+)->fetchColumn();
+$varsling_pauset = $pause_til && strtotime($pause_til) > time();
+if ($varsling_pauset) {
+    $gj_min = (int)round((strtotime($pause_til) - time()) / 60);
+    echo date('H:i:s') . " cron_sjekk: varsling pauset (om {$gj_min} min)\n";
+}
+
 // Hent siste ingest-tidspunkt
 $rad = $strom_pdo->query("SELECT verdi FROM strom_status WHERE nokkel = 'siste_ingest_tid'")->fetch();
 if (!$rad) {
@@ -80,7 +90,7 @@ if (defined('KAPASITETSLEDD_TRINN')) {
                     $varslet_trinn = $strom_pdo->query(
                         "SELECT verdi FROM strom_status WHERE nokkel = 'sist_varslet_trinn'"
                     )->fetchColumn();
-                    if (!$varslet_trinn || date('Y-m-d', strtotime($varslet_trinn)) !== date('Y-m-d')) {
+                    if (!$varsling_pauset && (!$varslet_trinn || date('Y-m-d', strtotime($varslet_trinn)) !== date('Y-m-d'))) {
                         $emne_t = sprintf('Strøm: %.2f kW fra neste effekttrinn (%d–%d kW)',
                                       $kw_til, (int)$trinn['fra_kw'], (int)$trinn['til_kw']);
                         $dager_igjen = (int)date('t') - (int)date('j');
@@ -146,7 +156,7 @@ if ($siste_minutt && (time() - (int)$siste_minutt['ts']) < 600) {
         $varslet_avvik = $strom_pdo->query(
             "SELECT verdi FROM strom_status WHERE nokkel = 'sist_varslet_avvik'"
         )->fetchColumn();
-        if (!$varslet_avvik || (time() - strtotime($varslet_avvik)) > 3600) {
+        if (!$varsling_pauset && (!$varslet_avvik || (time() - strtotime($varslet_avvik)) > 3600)) {
             $emne_av  = sprintf('Strøm: høyt forbruk – %d W (snitt %d W)', $siste_watt, (int)$snitt_w);
             $tekst_av = sprintf(
                 "Uvanlig høyt forbruk detektert:\nNå: %d W\nSnitt siste 7 dager: %d W\nFaktor: %.1f×\n\n"
@@ -185,11 +195,15 @@ $tekst  = "Siste ingest fra e12b: {$siste_tid}\n"
         . "Sjekk systemd-tjenesten på e12b:\n"
         . "  journalctl --user -u strom-avsender -n 50\n";
 
-send_varsling($emne, $tekst);
+if (!$varsling_pauset) {
+    send_varsling($emne, $tekst);
 
-$strom_pdo->prepare(
-    "INSERT INTO strom_status (nokkel, verdi) VALUES ('sist_varslet_gap', NOW())
-     ON DUPLICATE KEY UPDATE verdi=NOW()"
-)->execute();
+    $strom_pdo->prepare(
+        "INSERT INTO strom_status (nokkel, verdi) VALUES ('sist_varslet_gap', NOW())
+         ON DUPLICATE KEY UPDATE verdi=NOW()"
+    )->execute();
 
-echo date('H:i:s') . " cron_sjekk: VARSEL sendt – gap på {$minutter} min\n";
+    echo date('H:i:s') . " cron_sjekk: VARSEL sendt – gap på {$minutter} min\n";
+} else {
+    echo date('H:i:s') . " cron_sjekk: gap på {$minutter} min – varsling pauset\n";
+}

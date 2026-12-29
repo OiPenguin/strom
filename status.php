@@ -105,6 +105,40 @@ $nl_cache = is_file($nl_cache_sti)
 $nl_sek = ($nl_cache && isset($nl_cache['ts']))
     ? (int)(time() - $nl_cache['ts'])
     : null;
+
+// ── Varsling-pause (POST-handler) ───────────────────────────────────────────
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['varsling_handling'])) {
+    if (($_POST['_csrf'] ?? '') !== ($_SESSION['varsling_csrf'] ?? '')) {
+        http_response_code(403); exit('Ugyldig forespørsel');
+    }
+    $h = $_POST['varsling_handling'];
+    if ($h === 'pause_1t' || $h === 'pause_4t' || $h === 'pause_24t') {
+        $timer = ['pause_1t' => 1, 'pause_4t' => 4, 'pause_24t' => 24][$h];
+        $til = date('Y-m-d H:i:s', time() + $timer * 3600);
+        $strom_pdo->prepare(
+            "INSERT INTO strom_status (nokkel, verdi) VALUES ('varsling_pause_til', ?)
+             ON DUPLICATE KEY UPDATE verdi=?"
+        )->execute([$til, $til]);
+    } elseif ($h === 'aktiver') {
+        $strom_pdo->prepare(
+            "INSERT INTO strom_status (nokkel, verdi) VALUES ('varsling_pause_til', '2000-01-01 00:00:00')
+             ON DUPLICATE KEY UPDATE verdi='2000-01-01 00:00:00'"
+        )->execute();
+    }
+    header('Location: /strom/status.php');
+    exit;
+}
+// CSRF-token for varsling-skjemaet
+if (empty($_SESSION['varsling_csrf'])) {
+    $_SESSION['varsling_csrf'] = bin2hex(random_bytes(16));
+}
+
+// ── Varsling-status ─────────────────────────────────────────────────────────
+$pause_til_rad = $strom_pdo->query(
+    "SELECT verdi FROM strom_status WHERE nokkel = 'varsling_pause_til'"
+)->fetchColumn();
+$varsling_pauset     = $pause_til_rad && strtotime($pause_til_rad) > time();
+$varsling_pause_sek  = $varsling_pauset ? (int)(strtotime($pause_til_rad) - time()) : null;
 ?>
 <!DOCTYPE html>
 <html lang="no">
@@ -404,6 +438,56 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       </div>
       <?php endif; ?>
     </div>
+  </div>
+
+  <!-- ── Varsling ────────────────────────────────────────────────── -->
+  <div class="seksjon">
+    <div class="section-head">
+      <span class="section-kicker">Varsling</span>
+      <div class="section-rule"></div>
+      <span style="font-size:.68rem;color:<?= $varsling_pauset ? 'var(--amber)' : 'var(--green)' ?>">
+        <?= $varsling_pauset ? 'PAUSET' : 'AKTIV' ?>
+      </span>
+    </div>
+    <div>
+      <div class="status-rad">
+        <div>E-post ved gap/avvik/trinn</div>
+        <div><?php
+          if ($varsling_pauset) {
+              $dt_pause = (new DateTimeImmutable($pause_til_rad))->setTimezone($tz);
+              $gj_min = (int)round($varsling_pause_sek / 60);
+              echo 'Pauset til ' . htmlspecialchars($dt_pause->format('H:i')) . ' (om ' . $gj_min . ' min)';
+          } else {
+              echo 'Aktiv – varsler ved > 15 min uten data, uvanlig høyt forbruk og effekttrinn-grenser';
+          }
+        ?></div>
+        <div class="<?= $varsling_pauset ? 'warn' : 'ok' ?>"><?= $varsling_pauset ? 'Pauset' : 'OK' ?></div>
+      </div>
+    </div>
+    <form method="POST" style="margin-top:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <input type="hidden" name="_csrf" value="<?= htmlspecialchars($_SESSION['varsling_csrf']) ?>">
+      <?php if ($varsling_pauset): ?>
+        <button name="varsling_handling" value="aktiver"
+                style="font-size:.8rem;padding:7px 14px;border:1px solid var(--green);background:var(--green);color:#fff;cursor:pointer;border-radius:2px">
+          Aktiver nå
+        </button>
+        <span style="font-size:.78rem;color:var(--ink-lt)">Forleng pause:</span>
+      <?php else: ?>
+        <span style="font-size:.78rem;color:var(--ink-lt)">Pause e-postvarsler:</span>
+      <?php endif; ?>
+      <button name="varsling_handling" value="pause_1t"
+              style="font-size:.8rem;padding:7px 14px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
+        1 time
+      </button>
+      <button name="varsling_handling" value="pause_4t"
+              style="font-size:.8rem;padding:7px 14px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
+        4 timer
+      </button>
+      <button name="varsling_handling" value="pause_24t"
+              style="font-size:.8rem;padding:7px 14px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
+        24 timer
+      </button>
+    </form>
   </div>
 
   <!-- ── Cron-oppsett ─────────────────────────────────────────────── -->
