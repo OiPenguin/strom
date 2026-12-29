@@ -604,12 +604,12 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
         </tr>
         <tr>
           <td><code>cron_export.php</code></td>
-          <td>Hvert minutt</td>
+          <td>Hvert 2. min</td>
           <td><code><?= htmlspecialchars($cron_scriptsti) ?>/cron_export.php</code></td>
-          <td class="<?= $export_sek !== null && $export_sek < 120 ? 'ok' : ($export_sek !== null ? 'warn' : 'feil') ?>">
+          <td class="<?= $export_sek !== null && $export_sek < 180 ? 'ok' : ($export_sek !== null ? 'warn' : 'feil') ?>">
             <?php
               if ($export_sek === null)       echo 'Ikke satt opp';
-              elseif ($export_sek < 120)      echo 'Kjører';
+              elseif ($export_sek < 180)      echo 'Kjører';
               else                            echo 'Gammel (' . round($export_sek / 60) . ' min)';
             ?>
           </td>
