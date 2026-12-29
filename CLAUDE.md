@@ -18,6 +18,56 @@ Dashboard-URL: `https://lak.kvisle.no/strom/`
 
 ---
 
+## e12b – filplassering og oppsett
+
+Skriptet og tjenesten kjøres som **systemd user-service** på e12b (192.168.1.11):
+
+| Fil | Sti på e12b |
+|---|---|
+| Avsenderskript | `~/tibber/tibber_til_portal.py` |
+| Python-venv | `~/tibber/venv/bin/python3` |
+| Konfig | `~/.config/strom/env` (chmod 600) |
+| SSH-nøkkel | `~/.ssh/strom_server` |
+| Tilstandsfil | `~/.config/strom/sist_sendt_ts` |
+| Servicefil | `~/.config/systemd/user/strom-avsender.service` |
+| Pulse-database | `~/tibber/pulse.sqlite` |
+
+Konfig-filen (`~/.config/strom/env`) inneholder:
+```
+SSH_HOST=kuffokex@91.189.182.5
+SSH_KEY=/home/lars/.ssh/strom_server
+SSH_SCRIPT=/var/www/vhosts/100791.webspace.stwcp.net/lak.kvisle.no/strom/scripts/cli_ingest.php
+PULSE_DB=/home/lars/tibber/pulse.sqlite
+TILSTAND_FIL=/home/lars/.config/strom/sist_sendt_ts
+```
+
+### Gjenopprette tjenesten (fra lars-Swift)
+
+```bash
+# Oppdater skript og installer servicefil
+scp ~/programmering/strom/e12b/tibber_til_portal.py lars@192.168.1.11:~/tibber/tibber_til_portal.py
+scp ~/programmering/strom/e12b/strom-avsender.service lars@192.168.1.11:~/.config/systemd/user/strom-avsender.service
+
+# Aktiver linger + start tjenesten på e12b
+ssh lars@192.168.1.11 "loginctl enable-linger lars && systemctl --user daemon-reload && systemctl --user enable --now strom-avsender && systemctl --user status strom-avsender --no-pager"
+```
+
+Linger må være aktivert (`loginctl enable-linger lars`) for at tjenesten kjører uten aktiv innloggingssesjon.
+
+### Feilsøking på e12b
+
+```bash
+journalctl --user -u strom-avsender -f
+sqlite3 ~/tibber/pulse.sqlite "SELECT ts, power FROM maling ORDER BY ts DESC LIMIT 5;"
+cat ~/.config/strom/sist_sendt_ts
+# Nullstill og send all historikk på nytt:
+echo 0 > ~/.config/strom/sist_sendt_ts
+```
+
+Fullstendig installasjonsveiledning (førstegangoppsett): `e12b/VEILEDNING-E12B.md`
+
+---
+
 ## Pipeline
 
 ```
