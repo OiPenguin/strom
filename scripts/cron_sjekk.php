@@ -11,6 +11,9 @@ if (php_sapi_name() !== 'cli') {
 
 require_once dirname(__DIR__) . '/includes/db.php';
 
+$pause_sti       = dirname(__DIR__) . '/data/.strom_pause_til';
+$avvik_pause_sti = dirname(__DIR__) . '/data/.strom_avvik_pause_til';
+
 define('GRENSE_SEK',   15 * 60); // varsle etter 15 min uten data
 define('ROLIG_SEK',    60 * 60); // ikke varsle mer enn én gang per time
 
@@ -56,21 +59,17 @@ function norsk_dag_kort(int $ts): string {
 }
 
 // Sjekk om varsling er pauset
-$pause_til = $strom_pdo->query(
-    "SELECT verdi FROM strom_status WHERE nokkel = 'varsling_pause_til'"
-)->fetchColumn();
-$varsling_pauset = $pause_til && strtotime($pause_til) > time();
+$pause_ts        = is_file($pause_sti) ? (int)trim(file_get_contents($pause_sti)) : 0;
+$varsling_pauset = $pause_ts > time();
 if ($varsling_pauset) {
-    $gj_min = (int)round((strtotime($pause_til) - time()) / 60);
+    $gj_min = (int)round(($pause_ts - time()) / 60);
     echo date('H:i:s') . " cron_sjekk: varsling pauset (om {$gj_min} min)\n";
 }
 
-$avvik_pause_til = $strom_pdo->query(
-    "SELECT verdi FROM strom_status WHERE nokkel = 'varsling_avvik_pause_til'"
-)->fetchColumn();
-$avvik_pauset = $avvik_pause_til && strtotime($avvik_pause_til) > time();
+$avvik_pause_ts = is_file($avvik_pause_sti) ? (int)trim(file_get_contents($avvik_pause_sti)) : 0;
+$avvik_pauset   = $avvik_pause_ts > time();
 if ($avvik_pauset) {
-    $gj_min_a = (int)round((strtotime($avvik_pause_til) - time()) / 60);
+    $gj_min_a = (int)round(($avvik_pause_ts - time()) / 60);
     echo date('H:i:s') . " cron_sjekk: høyt-forbruk-varsling pauset (om {$gj_min_a} min)\n";
 }
 

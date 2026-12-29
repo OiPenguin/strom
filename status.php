@@ -12,8 +12,10 @@ $dag_no    = $_dager_no[$naa->format('l')] ?? $naa->format('l');
 $dato_no   = $naa->format('j') . '. ' . ($_mnd_no[$naa->format('F')] ?? $naa->format('F')) . ' ' . $naa->format('Y');
 
 $is_sqlite  = $strom_pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite';
-$sqlite_sti = __DIR__ . '/data/strom.sqlite';
-$export_sek = is_file($sqlite_sti) ? (time() - filemtime($sqlite_sti)) : null;
+$sqlite_sti      = __DIR__ . '/data/strom.sqlite';
+$export_sek      = is_file($sqlite_sti) ? (time() - filemtime($sqlite_sti)) : null;
+$pause_sti       = __DIR__ . '/data/.strom_pause_til';
+$avvik_pause_sti = __DIR__ . '/data/.strom_avvik_pause_til';
 
 // ── Pipeline-helse ─────────────────────────────────────────────────────────────
 $ingest_tid = $strom_pdo->query(
@@ -112,30 +114,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['varsling_handling']))
         http_response_code(403); exit('Ugyldig forespørsel');
     }
     $h = $_POST['varsling_handling'];
-    $global_pauser  = ['pause_1t'=>1,'pause_2t'=>2,'pause_4t'=>4,'pause_8t'=>8,'pause_24t'=>24];
-    $avvik_pauser   = ['avvik_pause_1t'=>1,'avvik_pause_4t'=>4,'avvik_pause_8t'=>8];
+    $global_pauser = ['pause_1t'=>1,'pause_2t'=>2,'pause_4t'=>4,'pause_8t'=>8,'pause_24t'=>24];
+    $avvik_pauser  = ['avvik_pause_1t'=>1,'avvik_pause_2t'=>2,'avvik_pause_4t'=>4,'avvik_pause_8t'=>8];
     if (isset($global_pauser[$h])) {
-        $til = date('Y-m-d H:i:s', time() + $global_pauser[$h] * 3600);
-        $strom_pdo->prepare(
-            "INSERT INTO strom_status (nokkel, verdi) VALUES ('varsling_pause_til', ?)
-             ON DUPLICATE KEY UPDATE verdi=?"
-        )->execute([$til, $til]);
+        file_put_contents($pause_sti, (string)(time() + $global_pauser[$h] * 3600));
     } elseif ($h === 'aktiver') {
-        $strom_pdo->prepare(
-            "INSERT INTO strom_status (nokkel, verdi) VALUES ('varsling_pause_til', '2000-01-01 00:00:00')
-             ON DUPLICATE KEY UPDATE verdi='2000-01-01 00:00:00'"
-        )->execute();
+        file_put_contents($pause_sti, '0');
     } elseif (isset($avvik_pauser[$h])) {
-        $til = date('Y-m-d H:i:s', time() + $avvik_pauser[$h] * 3600);
-        $strom_pdo->prepare(
-            "INSERT INTO strom_status (nokkel, verdi) VALUES ('varsling_avvik_pause_til', ?)
-             ON DUPLICATE KEY UPDATE verdi=?"
-        )->execute([$til, $til]);
+        file_put_contents($avvik_pause_sti, (string)(time() + $avvik_pauser[$h] * 3600));
     } elseif ($h === 'avvik_aktiver') {
-        $strom_pdo->prepare(
-            "INSERT INTO strom_status (nokkel, verdi) VALUES ('varsling_avvik_pause_til', '2000-01-01 00:00:00')
-             ON DUPLICATE KEY UPDATE verdi='2000-01-01 00:00:00'"
-        )->execute();
+        file_put_contents($avvik_pause_sti, '0');
     }
     header('Location: /strom/status.php');
     exit;
@@ -146,17 +134,15 @@ if (empty($_SESSION['varsling_csrf'])) {
 }
 
 // ── Varsling-status ─────────────────────────────────────────────────────────
-$pause_til_rad = $strom_pdo->query(
-    "SELECT verdi FROM strom_status WHERE nokkel = 'varsling_pause_til'"
-)->fetchColumn();
-$varsling_pauset     = $pause_til_rad && strtotime($pause_til_rad) > time();
-$varsling_pause_sek  = $varsling_pauset ? (int)(strtotime($pause_til_rad) - time()) : null;
+$pause_ts           = is_file($pause_sti) ? (int)trim(file_get_contents($pause_sti)) : 0;
+$varsling_pauset    = $pause_ts > time();
+$varsling_pause_sek = $varsling_pauset ? (int)($pause_ts - time()) : null;
+$pause_til_rad      = $varsling_pauset ? date('Y-m-d H:i:s', $pause_ts) : null;
 
-$avvik_pause_rad = $strom_pdo->query(
-    "SELECT verdi FROM strom_status WHERE nokkel = 'varsling_avvik_pause_til'"
-)->fetchColumn();
-$avvik_pauset    = $avvik_pause_rad && strtotime($avvik_pause_rad) > time();
-$avvik_pause_sek = $avvik_pauset ? (int)(strtotime($avvik_pause_rad) - time()) : null;
+$avvik_pause_ts  = is_file($avvik_pause_sti) ? (int)trim(file_get_contents($avvik_pause_sti)) : 0;
+$avvik_pauset    = $avvik_pause_ts > time();
+$avvik_pause_sek = $avvik_pauset ? (int)($avvik_pause_ts - time()) : null;
+$avvik_pause_rad = $avvik_pauset ? date('Y-m-d H:i:s', $avvik_pause_ts) : null;
 
 function _pause_tekst(string $nokkel_rad, int $sek, string $aktiv_tekst): string {
     if (!$sek) return $aktiv_tekst;
@@ -524,6 +510,10 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
         <button name="varsling_handling" value="avvik_pause_1t"
                 style="font-size:.8rem;padding:6px 13px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
           1 time
+        </button>
+        <button name="varsling_handling" value="avvik_pause_2t"
+                style="font-size:.8rem;padding:6px 13px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
+          2 timer
         </button>
         <button name="varsling_handling" value="avvik_pause_4t"
                 style="font-size:.8rem;padding:6px 13px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
