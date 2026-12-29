@@ -14,6 +14,16 @@ require_once dirname(__DIR__) . '/includes/db.php';
 define('GRENSE_SEK',   15 * 60); // varsle etter 15 min uten data
 define('ROLIG_SEK',    60 * 60); // ikke varsle mer enn én gang per time
 
+// Logg-rotasjon: trimmer logs/update_sqlite.log til 2000 linjer om den overstiger 5 MB
+(function () {
+    $sti = dirname(__DIR__) . '/logs/update_sqlite.log';
+    if (!is_file($sti) || filesize($sti) < 5 * 1024 * 1024) return;
+    $linjer = file($sti, FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES);
+    $trimmet = array_slice($linjer, -2000);
+    file_put_contents($sti, implode("\n", $trimmet) . "\n");
+    echo date('H:i:s') . " cron_sjekk: trimmet update_sqlite.log til 2000 linjer\n";
+})();
+
 // Logg at cron_sjekk kjørte (vises i status-siden via cron_export → SQLite)
 $strom_pdo->prepare(
     "INSERT INTO strom_status (nokkel, verdi) VALUES ('sist_sjekk_kjort', NOW())

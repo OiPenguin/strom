@@ -108,7 +108,7 @@ $nl_sek = ($nl_cache && isset($nl_cache['ts']))
 
 // ── Varsling-pause (POST-handler) ───────────────────────────────────────────
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['varsling_handling'])) {
-    if (($_POST['_csrf'] ?? '') !== ($_SESSION['varsling_csrf'] ?? '')) {
+    if (!hash_equals($_SESSION['varsling_csrf'] ?? '', $_POST['_csrf'] ?? '')) {
         http_response_code(403); exit('Ugyldig forespørsel');
     }
     $h = $_POST['varsling_handling'];
@@ -157,6 +157,13 @@ $avvik_pause_rad = $strom_pdo->query(
 )->fetchColumn();
 $avvik_pauset    = $avvik_pause_rad && strtotime($avvik_pause_rad) > time();
 $avvik_pause_sek = $avvik_pauset ? (int)(strtotime($avvik_pause_rad) - time()) : null;
+
+function _pause_tekst(string $nokkel_rad, int $sek, string $aktiv_tekst): string {
+    if (!$sek) return $aktiv_tekst;
+    $til = (new DateTimeImmutable($nokkel_rad))->setTimezone(new DateTimeZone('Europe/Oslo'));
+    $gj  = (int)round($sek / 60);
+    return 'Pauset til ' . $til->format('H:i') . ' (om ' . $gj . ' min)';
+}
 ?>
 <!DOCTYPE html>
 <html lang="no">
@@ -469,14 +476,6 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       </span>
     </div>
     <div>
-      <?php
-        function _pause_tekst(string $nokkel_rad, int $sek, string $aktiv_tekst): string {
-            if (!$sek) return $aktiv_tekst;
-            $til = (new DateTimeImmutable($nokkel_rad))->setTimezone(new DateTimeZone('Europe/Oslo'));
-            $gj  = (int)round($sek / 60);
-            return 'Pauset til ' . $til->format('H:i') . ' (om ' . $gj . ' min)';
-        }
-      ?>
       <div class="status-rad">
         <div>Pipeline-gap</div>
         <div><?= $varsling_pauset
