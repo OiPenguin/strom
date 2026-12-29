@@ -55,6 +55,15 @@ if ($varsling_pauset) {
     echo date('H:i:s') . " cron_sjekk: varsling pauset (om {$gj_min} min)\n";
 }
 
+$avvik_pause_til = $strom_pdo->query(
+    "SELECT verdi FROM strom_status WHERE nokkel = 'varsling_avvik_pause_til'"
+)->fetchColumn();
+$avvik_pauset = $avvik_pause_til && strtotime($avvik_pause_til) > time();
+if ($avvik_pauset) {
+    $gj_min_a = (int)round((strtotime($avvik_pause_til) - time()) / 60);
+    echo date('H:i:s') . " cron_sjekk: høyt-forbruk-varsling pauset (om {$gj_min_a} min)\n";
+}
+
 // Hent siste ingest-tidspunkt
 $rad = $strom_pdo->query("SELECT verdi FROM strom_status WHERE nokkel = 'siste_ingest_tid'")->fetch();
 if (!$rad) {
@@ -156,7 +165,7 @@ if ($siste_minutt && (time() - (int)$siste_minutt['ts']) < 600) {
         $varslet_avvik = $strom_pdo->query(
             "SELECT verdi FROM strom_status WHERE nokkel = 'sist_varslet_avvik'"
         )->fetchColumn();
-        if (!$varsling_pauset && (!$varslet_avvik || (time() - strtotime($varslet_avvik)) > 3600)) {
+        if (!$varsling_pauset && !$avvik_pauset && (!$varslet_avvik || (time() - strtotime($varslet_avvik)) > 3600)) {
             $emne_av  = sprintf('Strøm: høyt forbruk – %d W (snitt %d W)', $siste_watt, (int)$snitt_w);
             $tekst_av = sprintf(
                 "Uvanlig høyt forbruk detektert:\nNå: %d W\nSnitt siste 7 dager: %d W\nFaktor: %.1f×\n\n"

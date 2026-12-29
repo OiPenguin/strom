@@ -112,9 +112,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['varsling_handling']))
         http_response_code(403); exit('Ugyldig forespørsel');
     }
     $h = $_POST['varsling_handling'];
-    if ($h === 'pause_1t' || $h === 'pause_4t' || $h === 'pause_24t') {
-        $timer = ['pause_1t' => 1, 'pause_4t' => 4, 'pause_24t' => 24][$h];
-        $til = date('Y-m-d H:i:s', time() + $timer * 3600);
+    $global_pauser  = ['pause_1t'=>1,'pause_2t'=>2,'pause_4t'=>4,'pause_8t'=>8,'pause_24t'=>24];
+    $avvik_pauser   = ['avvik_pause_1t'=>1,'avvik_pause_4t'=>4,'avvik_pause_8t'=>8];
+    if (isset($global_pauser[$h])) {
+        $til = date('Y-m-d H:i:s', time() + $global_pauser[$h] * 3600);
         $strom_pdo->prepare(
             "INSERT INTO strom_status (nokkel, verdi) VALUES ('varsling_pause_til', ?)
              ON DUPLICATE KEY UPDATE verdi=?"
@@ -122,6 +123,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['varsling_handling']))
     } elseif ($h === 'aktiver') {
         $strom_pdo->prepare(
             "INSERT INTO strom_status (nokkel, verdi) VALUES ('varsling_pause_til', '2000-01-01 00:00:00')
+             ON DUPLICATE KEY UPDATE verdi='2000-01-01 00:00:00'"
+        )->execute();
+    } elseif (isset($avvik_pauser[$h])) {
+        $til = date('Y-m-d H:i:s', time() + $avvik_pauser[$h] * 3600);
+        $strom_pdo->prepare(
+            "INSERT INTO strom_status (nokkel, verdi) VALUES ('varsling_avvik_pause_til', ?)
+             ON DUPLICATE KEY UPDATE verdi=?"
+        )->execute([$til, $til]);
+    } elseif ($h === 'avvik_aktiver') {
+        $strom_pdo->prepare(
+            "INSERT INTO strom_status (nokkel, verdi) VALUES ('varsling_avvik_pause_til', '2000-01-01 00:00:00')
              ON DUPLICATE KEY UPDATE verdi='2000-01-01 00:00:00'"
         )->execute();
     }
@@ -139,6 +151,12 @@ $pause_til_rad = $strom_pdo->query(
 )->fetchColumn();
 $varsling_pauset     = $pause_til_rad && strtotime($pause_til_rad) > time();
 $varsling_pause_sek  = $varsling_pauset ? (int)(strtotime($pause_til_rad) - time()) : null;
+
+$avvik_pause_rad = $strom_pdo->query(
+    "SELECT verdi FROM strom_status WHERE nokkel = 'varsling_avvik_pause_til'"
+)->fetchColumn();
+$avvik_pauset    = $avvik_pause_rad && strtotime($avvik_pause_rad) > time();
+$avvik_pause_sek = $avvik_pauset ? (int)(strtotime($avvik_pause_rad) - time()) : null;
 ?>
 <!DOCTYPE html>
 <html lang="no">
@@ -450,44 +468,107 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
       </span>
     </div>
     <div>
+      <?php
+        function _pause_tekst(string $nokkel_rad, int $sek, string $aktiv_tekst): string {
+            if (!$sek) return $aktiv_tekst;
+            $til = (new DateTimeImmutable($nokkel_rad))->setTimezone(new DateTimeZone('Europe/Oslo'));
+            $gj  = (int)round($sek / 60);
+            return 'Pauset til ' . $til->format('H:i') . ' (om ' . $gj . ' min)';
+        }
+      ?>
       <div class="status-rad">
-        <div>E-post ved gap/avvik/trinn</div>
+        <div>Pipeline-gap</div>
+        <div><?= $varsling_pauset
+            ? _pause_tekst($pause_til_rad, $varsling_pause_sek, '')
+            : 'Varsler ved &gt; 15 min uten data fra e12b' ?></div>
+        <div class="<?= $varsling_pauset ? 'warn' : 'ok' ?>"><?= $varsling_pauset ? 'Pauset' : 'OK' ?></div>
+      </div>
+      <div class="status-rad">
+        <div>Høyt forbruk<br><span style="font-size:.72rem;color:var(--ink-lt)">Elbil / badstu</span></div>
         <div><?php
           if ($varsling_pauset) {
-              $dt_pause = (new DateTimeImmutable($pause_til_rad))->setTimezone($tz);
-              $gj_min = (int)round($varsling_pause_sek / 60);
-              echo 'Pauset til ' . htmlspecialchars($dt_pause->format('H:i')) . ' (om ' . $gj_min . ' min)';
+              echo _pause_tekst($pause_til_rad, $varsling_pause_sek, '');
+          } elseif ($avvik_pauset) {
+              echo _pause_tekst($avvik_pause_rad, $avvik_pause_sek, '');
           } else {
-              echo 'Aktiv – varsler ved > 15 min uten data, uvanlig høyt forbruk og effekttrinn-grenser';
+              echo 'Varsler ved &gt; 2,5× snitt siste 7 dager (maks 1 varsel/time)';
           }
         ?></div>
+        <div class="<?= ($varsling_pauset || $avvik_pauset) ? 'warn' : 'ok' ?>">
+          <?= ($varsling_pauset || $avvik_pauset) ? 'Pauset' : 'OK' ?>
+        </div>
+      </div>
+      <div class="status-rad">
+        <div>Effekttrinn</div>
+        <div><?= $varsling_pauset
+            ? _pause_tekst($pause_til_rad, $varsling_pause_sek, '')
+            : 'Varsler når du nærmer deg neste trinngrense' ?></div>
         <div class="<?= $varsling_pauset ? 'warn' : 'ok' ?>"><?= $varsling_pauset ? 'Pauset' : 'OK' ?></div>
       </div>
     </div>
-    <form method="POST" style="margin-top:14px;display:flex;flex-wrap:wrap;gap:8px;align-items:center">
-      <input type="hidden" name="_csrf" value="<?= htmlspecialchars($_SESSION['varsling_csrf']) ?>">
-      <?php if ($varsling_pauset): ?>
-        <button name="varsling_handling" value="aktiver"
-                style="font-size:.8rem;padding:7px 14px;border:1px solid var(--green);background:var(--green);color:#fff;cursor:pointer;border-radius:2px">
-          Aktiver nå
+
+    <div style="margin-top:16px;display:flex;flex-direction:column;gap:14px">
+
+      <!-- Avvik-pause (elbil / badstu) -->
+      <form method="POST" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <input type="hidden" name="_csrf" value="<?= htmlspecialchars($_SESSION['varsling_csrf']) ?>">
+        <?php if ($avvik_pauset && !$varsling_pauset): ?>
+          <button name="varsling_handling" value="avvik_aktiver"
+                  style="font-size:.8rem;padding:6px 13px;border:1px solid var(--green);background:var(--green);color:#fff;cursor:pointer;border-radius:2px">
+            Aktiver høyt-forbruk-varsler nå
+          </button>
+          <span style="font-size:.78rem;color:var(--ink-lt)">Forleng:</span>
+        <?php else: ?>
+          <span style="font-size:.78rem;color:var(--ink-lt)">Pause høyt forbruk (elbil/badstu):</span>
+        <?php endif; ?>
+        <button name="varsling_handling" value="avvik_pause_1t"
+                style="font-size:.8rem;padding:6px 13px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
+          1 time
         </button>
-        <span style="font-size:.78rem;color:var(--ink-lt)">Forleng pause:</span>
-      <?php else: ?>
-        <span style="font-size:.78rem;color:var(--ink-lt)">Pause e-postvarsler:</span>
-      <?php endif; ?>
-      <button name="varsling_handling" value="pause_1t"
-              style="font-size:.8rem;padding:7px 14px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
-        1 time
-      </button>
-      <button name="varsling_handling" value="pause_4t"
-              style="font-size:.8rem;padding:7px 14px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
-        4 timer
-      </button>
-      <button name="varsling_handling" value="pause_24t"
-              style="font-size:.8rem;padding:7px 14px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
-        24 timer
-      </button>
-    </form>
+        <button name="varsling_handling" value="avvik_pause_4t"
+                style="font-size:.8rem;padding:6px 13px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
+          4 timer
+        </button>
+        <button name="varsling_handling" value="avvik_pause_8t"
+                style="font-size:.8rem;padding:6px 13px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
+          8 timer
+        </button>
+      </form>
+
+      <!-- Global pause (alle varsler) -->
+      <form method="POST" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+        <input type="hidden" name="_csrf" value="<?= htmlspecialchars($_SESSION['varsling_csrf']) ?>">
+        <?php if ($varsling_pauset): ?>
+          <button name="varsling_handling" value="aktiver"
+                  style="font-size:.8rem;padding:6px 13px;border:1px solid var(--green);background:var(--green);color:#fff;cursor:pointer;border-radius:2px">
+            Aktiver alle nå
+          </button>
+          <span style="font-size:.78rem;color:var(--ink-lt)">Forleng alle:</span>
+        <?php else: ?>
+          <span style="font-size:.78rem;color:var(--ink-lt)">Pause alle varsler:</span>
+        <?php endif; ?>
+        <button name="varsling_handling" value="pause_1t"
+                style="font-size:.8rem;padding:6px 13px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
+          1 time
+        </button>
+        <button name="varsling_handling" value="pause_2t"
+                style="font-size:.8rem;padding:6px 13px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
+          2 timer
+        </button>
+        <button name="varsling_handling" value="pause_4t"
+                style="font-size:.8rem;padding:6px 13px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
+          4 timer
+        </button>
+        <button name="varsling_handling" value="pause_8t"
+                style="font-size:.8rem;padding:6px 13px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
+          8 timer
+        </button>
+        <button name="varsling_handling" value="pause_24t"
+                style="font-size:.8rem;padding:6px 13px;border:1px solid var(--rule);background:#fff;cursor:pointer;border-radius:2px">
+          24 timer
+        </button>
+      </form>
+    </div>
   </div>
 
   <!-- ── Cron-oppsett ─────────────────────────────────────────────── -->
