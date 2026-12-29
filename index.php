@@ -744,6 +744,7 @@ details.detaljer-inline[open] > summary::after { content: ' ▲'; }
     <a href="/strom/" class="aktiv">Strøm</a>
     <a href="/strom/kurs.php">Sikringer</a>
     <a href="/strom/status.php">Status</a>
+    <a href="/strom/status.php#varsling">Varsling</a>
     <a href="/strom/om.php">Om</a>
     <?php if (er_strom_admin()): ?><a href="/strom/brukere.php">Brukere</a><?php endif; ?>
     <a href="/strom/vaer.php">Vær</a>

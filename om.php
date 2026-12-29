@@ -222,6 +222,7 @@ footer{margin-top:auto;border-top:1px solid var(--rule);padding:16px 24px}
     <a href="/strom/">Strøm</a>
     <a href="/strom/kurs.php">Sikringer</a>
     <a href="/strom/status.php">Status</a>
+    <a href="/strom/status.php#varsling">Varsling</a>
     <a href="/strom/om.php" class="aktiv">Om</a>
     <?php if (er_strom_admin()): ?><a href="/strom/brukere.php">Brukere</a><?php endif; ?>
     <a href="/strom/vaer.php">Vær</a>

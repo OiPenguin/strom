@@ -135,6 +135,7 @@ footer{border-top:1px solid var(--rule);padding:16px 24px;font-size:.72rem;color
     <a href="/strom/">Strøm</a>
     <a href="/strom/kurs.php">Sikringer</a>
     <a href="/strom/status.php">Status</a>
+    <a href="/strom/status.php#varsling">Varsling</a>
     <a href="/strom/om.php">Om</a>
     <a href="/strom/brukere.php" class="aktiv">Brukere</a>
     <a href="/strom/vaer.php">Vær</a>
